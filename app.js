@@ -533,12 +533,11 @@ async function reproducir(grabar) {
       ...canvas.captureStream(30).getVideoTracks(),
       ...mediaDest.stream.getAudioTracks(),
     ]);
-    const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
-      ? 'video/webm;codecs=vp9,opus' : 'video/webm';
+    const mime = elegirMime();
     chunks = [];
     recorder = new MediaRecorder(stream, { mimeType: mime });
     recorder.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
-    recorder.onstop = () => descargar(new Blob(chunks, { type: 'video/webm' }));
+    recorder.onstop = () => descargar(new Blob(chunks, { type: mime.split(';')[0] }));
     recorder.start(500);
   }
 
@@ -576,14 +575,26 @@ function detener(terminoSolo) {
   if (!terminoSolo) setEstado('Parado.');
 }
 
+// Prefiere MP4 (H.264 + AAC), que se reproduce en cualquier celular y en la web; WebM si el navegador no lo ofrece.
+function elegirMime() {
+  const candidatos = [
+    'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+    'video/mp4',
+    'video/webm;codecs=vp9,opus',
+    'video/webm',
+  ];
+  return candidatos.find((m) => MediaRecorder.isTypeSupported(m)) || 'video/webm';
+}
+
 function descargar(blob) {
+  const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `radar-editado-${$('formato').value}-${Date.now()}.webm`;
+  a.download = `radar-editado-${$('formato').value}-${Date.now()}.${ext}`;
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setEstado('Listo. Se descargó el video (WebM).');
+  setEstado(`Listo. Se descargó el video (${ext.toUpperCase()}).`);
 }
 
 // ---------- eventos ----------
