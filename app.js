@@ -1090,8 +1090,189 @@ function finalizarBloques() {
     setEstado('Falta para exportar: ' + f.join('; ') + '.');
     return;
   }
-  // El armado del video por bloques todavía no está hecho: es el paso siguiente.
-  setEstado('Todos los bloques están listos. El armado del video por bloques es el próximo paso.');
+  exportarBloques();
+}
+
+// Zona de la pantalla dentro del sticker de celular: la parte transparente que no toca el borde.
+function agujeroPantalla(img) {
+  const w = img.naturalWidth, h = img.naturalHeight;
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const cx = c.getContext('2d');
+  cx.drawImage(img, 0, 0);
+  const d = cx.getImageData(0, 0, w, h).data;
+  const transp = (i) => d[i * 4 + 3] < 16;
+  const afuera = new Uint8Array(w * h);
+  const cola = [];
+  const marcar = (i) => { if (!afuera[i] && transp(i)) { afuera[i] = 1; cola.push(i); } };
+  for (let x = 0; x < w; x++) { marcar(x); marcar((h - 1) * w + x); }
+  for (let y = 0; y < h; y++) { marcar(y * w); marcar(y * w + w - 1); }
+  while (cola.length) {
+    const i = cola.pop();
+    const x = i % w, y = (i - x) / w;
+    if (x > 0) marcar(i - 1);
+    if (x < w - 1) marcar(i + 1);
+    if (y > 0) marcar(i - w);
+    if (y < h - 1) marcar(i + w);
+  }
+  let x0 = w, y0 = h, x1 = 0, y1 = 0, hay = false;
+  for (let i = 0; i < w * h; i++) {
+    if (transp(i) && !afuera[i]) {
+      const x = i % w, y = (i - x) / w;
+      x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+      hay = true;
+    }
+  }
+  if (!hay) return null;
+  return { x: x0 / w, y: y0 / h, w: (x1 - x0 + 1) / w, h: (y1 - y0 + 1) / h };
+}
+
+const POSICION_X = { izquierda: 0.28, centro: 0.5, derecha: 0.72 };
+
+// Exporta el video armando los bloques de voz en orden, con sus imágenes en la palabra indicada.
+async function exportarBloques() {
+  if (typeof MediaRecorder === 'undefined') {
+    setEstado('Este navegador no puede exportar video. Probá con Chrome.');
+    return;
+  }
+  if (!outW) aplicarFormato();
+  setEstado('Armando el video por bloques… no cierres la app.');
+
+  const actx = new (window.AudioContext || window.webkitAudioContext)();
+  await actx.resume();
+  const destino = actx.createMediaStreamDestination();
+
+  // 1. Plan: cada bloque de voz con su audio recortado y sus imágenes
+  const plan = [];
+  const porPadre = new Map();
+  let t = 0;
+  for (const [i, b] of bloques.entries()) {
+    if (b.tipo !== 'voz') continue;
+    const clave = claveClip(b);
+    const blob = clipsBloque.get(clave);
+    const r = recortesBloque.get(clave);
+    const buf = await actx.decodeAudioData(await blob.arrayBuffer());
+    const entrada = { t0: t, dur: r ? r.fin - r.inicio : buf.duration, off: r ? r.inicio : 0, buf, imgs: [], palabras: palabrasDe(b.texto) };
+    plan.push(entrada);
+    porPadre.set(i, entrada);
+    t += entrada.dur;
+  }
+  const total = t;
+
+  for (const [k, b] of bloques.entries()) {
+    if (b.tipo !== 'imagen') continue;
+    const padre = vozPadreDe(k);
+    const entrada = padre && porPadre.get(bloques.indexOf(padre));
+    if (!entrada) continue;
+    const clave = claveImagen(b);
+    const archivo = clipsBloque.get(clave);
+    const url = URL.createObjectURL(archivo);
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const pos = posicionDe(b);
+    const momento = entrada.palabras ? Math.min(pos.momento, entrada.palabras - 1) / entrada.palabras : 0;
+    const inicio = entrada.t0 + momento * entrada.dur;
+    entrada.imgs.push({
+      img,
+      pos,
+      t0: inicio,
+      t1: Math.min(inicio + pos.duracion, entrada.t0 + entrada.dur),
+    });
+  }
+
+  // 2. Sticker de celular, si alguna imagen lo usa
+  let sticker = null, hueco = null;
+  if (plan.some((e) => e.imgs.some((im) => im.pos.presentacion === 'celular'))) {
+    sticker = new Image();
+    sticker.src = STICKER_MANO;
+    await sticker.decode();
+    hueco = agujeroPantalla(sticker);
+  }
+
+  // 3. Grabación: el canvas se dibuja a la vez que suena el audio, así quedan sincronizados
+  const mime = elegirMime();
+  const stream = new MediaStream([
+    ...canvas.captureStream(30).getVideoTracks(),
+    ...destino.stream.getAudioTracks(),
+  ]);
+  chunks = [];
+  const grabacion = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8000000, audioBitsPerSecond: 192000 });
+  grabacion.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+  grabacion.onstop = () => {
+    descargar(new Blob(chunks, { type: mime.split(';')[0] }));
+    actx.close();
+    setEstado('Listo. Se descargó el video por bloques.');
+  };
+
+  const inicioAudio = actx.currentTime + 0.2;
+  for (const e of plan) {
+    const src = actx.createBufferSource();
+    src.buffer = e.buf;
+    src.connect(destino);
+    src.start(inicioAudio + e.t0, e.off, e.dur);
+  }
+
+  // 4. Música de fondo: fade in al empezar, nivel fijo bajo la narración (la voz ocupa todo el video) y fade out al final
+  if ($('chkMusica').checked && musicaBlob) {
+    const mus = await actx.decodeAudioData(await musicaBlob.arrayBuffer());
+    const src = actx.createBufferSource();
+    src.buffer = mus;
+    src.loop = true;
+    const g = actx.createGain();
+    const nivel = Number($('rangoMusica').value) / 100;
+    const entra = Math.min(1.5, total / 3);
+    const sale = Math.min(2, total / 3);
+    g.gain.setValueAtTime(0, inicioAudio);
+    g.gain.linearRampToValueAtTime(nivel, inicioAudio + entra);
+    g.gain.setValueAtTime(nivel, inicioAudio + total - sale);
+    g.gain.linearRampToValueAtTime(0, inicioAudio + total);
+    src.connect(g);
+    g.connect(destino);
+    src.start(inicioAudio);
+    src.stop(inicioAudio + total + 0.2);
+  }
+
+  grabacion.start(500);
+  const dibujar = () => {
+    const seg = actx.currentTime - inicioAudio;
+    if (seg >= total + 0.1) {
+      grabacion.stop();
+      return;
+    }
+    octx.globalAlpha = 1;
+    octx.drawImage(bgCanvas, 0, 0, outW, outH);
+    for (const e of plan) {
+      for (const im of e.imgs) {
+        if (seg < im.t0 || seg > im.t1) continue;
+        dibujarImagenBloque(im, sticker, hueco);
+      }
+    }
+    setEstado(`Armando el video… ${Math.min(seg, total).toFixed(0)} de ${total.toFixed(0)} s`);
+    requestAnimationFrame(dibujar);
+  };
+  requestAnimationFrame(dibujar);
+}
+
+function dibujarImagenBloque(im, sticker, hueco) {
+  const { pos, img } = im;
+  const cx = (POSICION_X[pos.posicion] || 0.5) * outW;
+  const cy = outH * 0.42;
+  if (pos.presentacion === 'celular' && sticker && hueco) {
+    const w = outW * 0.7;
+    const h = w * sticker.naturalHeight / sticker.naturalWidth;
+    const x = cx - w / 2, y = cy - h / 2;
+    const sx = x + hueco.x * w, sy = y + hueco.y * h, sw = hueco.w * w, sh = hueco.h * h;
+    // la imagen entra completa dentro de la pantalla del celular
+    const k = Math.min(sw / img.naturalWidth, sh / img.naturalHeight);
+    const iw = img.naturalWidth * k, ih = img.naturalHeight * k;
+    octx.drawImage(img, sx + (sw - iw) / 2, sy + (sh - ih) / 2, iw, ih);
+    octx.drawImage(sticker, x, y, w, h);
+  } else {
+    const w = outW * 0.6;
+    const h = w * img.naturalHeight / img.naturalWidth;
+    octx.drawImage(img, cx - w / 2, cy - h / 2, w, h);
+  }
 }
 
 // ---------- modo voz: teleprompter con audio, sin video ----------
@@ -1511,6 +1692,28 @@ $('btnPararOverlay').onclick = () => grabarBloque();
 $('btnEscuchar').onclick = () => escucharBloque();
 $('btnSiguiente').onclick = () => siguienteBloque();
 $('inputImagenBloque').onchange = (e) => alElegirImagen(e);
+// Música de fondo: una pista que elige el usuario (no se incluye ninguna por defecto, por los derechos de uso).
+let musicaBlob = null;
+function actualizarNotaMusica() {
+  $('notaMusica').textContent = musicaBlob
+    ? `Pista cargada: ${musicaBlob.name || 'pista'}.`
+    : 'Sin pista cargada: el video sale sin música. Subí una pista libre o tuya.';
+}
+leer('musica').then((b) => { musicaBlob = b || null; actualizarNotaMusica(); }).catch(() => actualizarNotaMusica());
+$('inputMusica').onchange = async (e) => {
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  musicaBlob = f;
+  await guardar('musica', f).catch(() => {});
+  actualizarNotaMusica();
+};
+$('btnQuitarMusica').onclick = async () => {
+  musicaBlob = null;
+  await borrar('musica').catch(() => {});
+  actualizarNotaMusica();
+};
+$('rangoMusica').oninput = (e) => { $('volMusicaTxt').textContent = e.target.value; };
+
 $('imgPresentacion').onchange = (e) => cambiarPosicion({ presentacion: e.target.value });
 $('imgPosicion').onchange = (e) => cambiarPosicion({ posicion: e.target.value });
 $('imgMomento').onchange = (e) => cambiarPosicion({ momento: Math.max(0, Number(e.target.value) || 0) });

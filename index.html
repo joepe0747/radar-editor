@@ -182,6 +182,13 @@
         <button id="btnVoz" class="primary">Grabar voz</button>
         <p><strong>Bloques del guion</strong></p>
         <p class="nota">Al preparar, la app detecta dónde van las imágenes: una marca [IMAGEN: descripción], o frases que empiezan con "Muestra" o "Se ve" dentro de la narración. Cada imagen queda como bloque propio: copiás el prompt, generás en Gemini y volvés a añadirla. Las secciones de producción (plan de tomas, copy, hashtags) se muestran como notas y no se leen. [CAMARA] y [CAMARA recorte] son bloques de cámara, que todavía no se graban.</p>
+        <p><strong>Música de fondo</strong></p>
+        <label class="check"><input id="chkMusica" type="checkbox" checked> Agregar música al video</label>
+        <input id="inputMusica" type="file" accept="audio/*">
+        <label>Volumen: <span id="volMusicaTxt">18</span>%</label>
+        <input id="rangoMusica" type="range" min="5" max="40" value="18">
+        <p class="nota" id="notaMusica"></p>
+        <button id="btnQuitarMusica">Quitar música</button>
         <button id="btnParsear">Preparar bloques</button>
         <div id="listaBloques"></div>
         <p id="bloqueTexto" class="muted"></p>
