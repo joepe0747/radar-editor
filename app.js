@@ -359,11 +359,22 @@ async function procesarVideo() {
     origen.pause();
     const total = Math.ceil(origen.duration * FPS_PROC);
     const lista = [];
+    const tm = { seek: 0, recorte: 0, codificar: 0 };
     for (let i = 0; i < total; i++) {
       if (cancelarProc) break;
+      let t0 = performance.now();
       await esperarSeek(i / FPS_PROC);
+      tm.seek += performance.now() - t0;
+      t0 = performance.now();
       await recortarCuadro();
+      tm.recorte += performance.now() - t0;
+      t0 = performance.now();
       lista.push(await new Promise((res) => fgCanvas.toBlob(res, 'image/webp', 0.92)));
+      tm.codificar += performance.now() - t0;
+      if ((i + 1) % 10 === 0 || i + 1 === total) {
+        const n = i + 1;
+        anotar('MEDIDA', `cuadros ${n}/${total} · promedio ms: seek ${(tm.seek / n).toFixed(0)}, recorte ${(tm.recorte / n).toFixed(0)}, codificar ${(tm.codificar / n).toFixed(0)} · hilos ${navigator.hardwareConcurrency || '?'} · crossOriginIsolated ${self.crossOriginIsolated}`);
+      }
       setEstado(`Procesando el video… ${Math.round(((i + 1) / total) * 100)}%. Tocá Cancelar para parar.`);
     }
     if (cancelarProc || lista.length < total) {
