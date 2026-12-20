@@ -216,15 +216,17 @@ let restauracion = null;        // datos guardados, esperando a que el video est
 let guardadoTimer = null;
 let nombreVideo = '';
 let fondoPropioActivo = false;
+let modoExportado = false;      // true: se edita un MP4 ya exportado (sin capa de persona ni recorte)
+const hayPersona = () => capas.some((c) => c.tipo === 'persona');
 
 function guardarProyectoSoon() {
-  if (restaurando || !vw) return;
+  if (restaurando || !vw || modoExportado) return;
   clearTimeout(guardadoTimer);
   guardadoTimer = setTimeout(guardarProyecto, 600);
 }
 
 async function guardarProyecto() {
-  if (restaurando || !vw) return;
+  if (restaurando || !vw || modoExportado) return;
   const proyecto = {
     formato: $('formato').value,
     encuadre: $('encuadre').value,
@@ -309,6 +311,7 @@ async function aplicarRestauracion({ proyecto, cuadros }) {
 
 // Al abrir la app: si hay un video guardado, lo vuelve a cargar con su proyecto.
 async function restaurarTodo() {
+  modoExportado = false;
   await cargarFondo(FONDOS[0].src).catch(() => {});
   const video = await leer('video').catch(() => undefined);
   if (!video) return;
@@ -337,6 +340,34 @@ function engancharVideo() {
   origen.onpause = () => actualizarBarra();
 }
 
+// ---------- editar un video ya exportado ----------
+async function cargarExportado(f) {
+  detener(true);
+  invalidarProceso();
+  restaurando = false;
+  restauracion = null;
+  modoExportado = true;
+  nombreVideo = f.name;
+  setEstado('Cargando el video exportado…');
+  try {
+    const r = aFaststart(await f.arrayBuffer());
+    origen.src = URL.createObjectURL(new Blob([r.buf], { type: f.type || 'video/mp4' }));
+  } catch (err) {
+    anotar('ERROR', 'no pude copiar el video exportado: ' + err.message);
+    origen.src = URL.createObjectURL(f);
+  }
+  luzAnalizada = false;
+  engancharVideo();
+  origen.load();
+}
+
+$('btnEditarExportado').onclick = () => $('editarExportado').click();
+$('editarExportado').onchange = (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (f) cargarExportado(f);
+};
+
 // ---------- video de entrada ----------
 function prepararVideo() {
   invalidarProceso();
@@ -350,7 +381,15 @@ function prepararVideo() {
   fgCanvas.width = procW; fgCanvas.height = procH;
 
   tieneFg = false;
-  asegurarPersona();
+  if (modoExportado) {
+    // el video exportado ya trae la persona recortada: va como fondo, sin capa de persona
+    capas = [];
+    const base = nuevaCapa('video', { nombre: 'Video exportado' });
+    if (base) { capas.splice(capas.indexOf(base), 1); capas.unshift(base); capaSel = 0; }
+    pintarCapas();
+  } else {
+    asegurarPersona();
+  }
   aplicarFormato();
   $('vistaPrevia').disabled = false;
   $('grabar').disabled = false;
@@ -793,7 +832,7 @@ canvas.addEventListener('pointerup', () => {
 async function reproducir(grabar) {
   if (!origen.src || !outW) return;
   if (playing) return;
-  if (!cuadrosFg) {
+  if (!cuadrosFg && hayPersona()) {
     const ok = await procesarVideo();
     if (!ok) return;
   }
@@ -830,8 +869,9 @@ async function reproducir(grabar) {
   playing = true;
   const motor = motorUsado === 'webgpu' ? 'GPU' : 'CPU';
   setEstado((grabar ? 'Grabando… tocá la imagen para cortar.' : 'Reproduciendo… tocá la imagen para parar.') + ` (recorte en ${motor})`);
+  if (grabar && modoExportado) setEstado('Editando video exportado: se recomprime (segunda generación, con pérdida).');
   origen.onended = () => detener(true);
-  for (let k = 0; k < 4 && k < cuadrosFg.length; k++) {
+  for (let k = 0; cuadrosFg && k < 4 && k < cuadrosFg.length; k++) {
     if (!bitmapsFg.has(k)) bitmapsFg.set(k, await createImageBitmap(cuadrosFg[k]));
   }
   await origen.play();
@@ -849,6 +889,9 @@ function alCuadro() {
       fgCtx.drawImage(bm, 0, 0, procW, procH);
       tieneFg = true;
     }
+    componer();
+    ajustar();
+  } else if (!hayPersona()) {
     componer();
     ajustar();
   }
@@ -899,6 +942,7 @@ $('archivo').onchange = async (e) => {
   invalidarProceso();
   restaurando = false;
   restauracion = null;
+  modoExportado = false;
   nombreVideo = f.name;
   setEstado('Cargando el video en memoria…');
   // Copia el archivo completo: evita lecturas a demanda del selector de Android que fallan a mitad de reproducción.
