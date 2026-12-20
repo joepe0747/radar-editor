@@ -607,6 +607,22 @@ canvas.onclick = () => {
   if (playing) detener(false);
 };
 
+// ---------- modo de interfaz: simple (por defecto) o avanzado ----------
+// Simple: video, fondo, formato, capas básicas y exportar.
+// Avanzado: además encuadre, zonas seguras, ajustes de imagen y edición detallada de capas.
+function aplicarModo(modo) {
+  const simple = modo !== 'avanzado';
+  document.body.classList.toggle('simple', simple);
+  $('modoSimple').classList.toggle('sel', simple);
+  $('modoAvanzado').classList.toggle('sel', !simple);
+  try { localStorage.setItem('radar-editor-modo', simple ? 'simple' : 'avanzado'); } catch (e) { /* sin almacenamiento */ }
+}
+$('modoSimple').onclick = () => aplicarModo('simple');
+$('modoAvanzado').onclick = () => aplicarModo('avanzado');
+let modoGuardado = 'simple';
+try { modoGuardado = localStorage.getItem('radar-editor-modo') || 'simple'; } catch (e) { /* sin almacenamiento */ }
+aplicarModo(modoGuardado);
+
 // ---------- arranque ----------
 marcoEl.hidden = !zonaSeguraEl.checked;
 FUENTES.forEach((f) => {

@@ -55,10 +55,19 @@
     #editorCapa textarea, #editorCapa input[type=text] { width: 100%; padding: 8px; border-radius: 8px; background: #0b1220; color: #e8edf5; border: 1px solid #1d2a40; font-size: 15px; }
     #editorCapa input[type=color] { width: 56px; height: 36px; border: 0; background: none; }
     #editorCapa[hidden], #bloqueTexto[hidden], #bloqueFuente[hidden] { display: none; }
+    .modo { display: flex; gap: 6px; margin-left: auto; }
+    .modo button { padding: 6px 10px; font-size: 13px; background: #121c2e; border: 1px solid #1d2a40; }
+    .modo button.sel { background: #ff7a00; color: #111; font-weight: 700; }
+    body.simple .avanzado { display: none !important; }
   </style>
 </head>
 <body>
-  <header>Radar Editor</header>
+  <header class="row">Radar Editor
+    <div class="modo" role="group" aria-label="Modo de interfaz">
+      <button id="modoSimple" class="sel">Simple</button>
+      <button id="modoAvanzado">Avanzado</button>
+    </div>
+  </header>
   <main>
     <section class="card">
       <h2>Vista previa</h2>
@@ -91,31 +100,35 @@
         <option value="vertical" selected>9:16 · Shorts, Reels, TikTok, Estados</option>
         <option value="horizontal">16:9 · YouTube</option>
       </select>
-      <label>Encuadre</label>
-      <select id="encuadre">
-        <option value="recortar" selected>Recortar (llena el cuadro)</option>
-        <option value="encajar">Encajar (se ve completo, fondo de marca alrededor)</option>
-      </select>
-      <label class="check"><input id="zonaSegura" type="checkbox" checked> Mostrar zonas seguras (solo en pantalla, no se exporta)</label>
+      <div class="avanzado">
+        <label>Encuadre</label>
+        <select id="encuadre">
+          <option value="recortar" selected>Recortar (llena el cuadro)</option>
+          <option value="encajar">Encajar (se ve completo, fondo de marca alrededor)</option>
+        </select>
+        <label class="check"><input id="zonaSegura" type="checkbox" checked> Mostrar zonas seguras (solo en pantalla, no se exporta)</label>
+      </div>
 
-      <h2 style="margin-top:16px">4 · Ajustes</h2>
-      <label>Brillo <span class="val" id="vBrillo">0</span></label>
-      <input id="brillo" type="range" min="-50" max="50" value="0">
-      <label>Contraste <span class="val" id="vContraste">0</span></label>
-      <input id="contraste" type="range" min="-50" max="50" value="0">
-      <label>Nitidez <span class="val" id="vNitidez">0</span></label>
-      <input id="nitidez" type="range" min="0" max="100" value="0">
+      <div class="avanzado">
+        <h2 style="margin-top:16px">4 · Ajustes</h2>
+        <label>Brillo <span class="val" id="vBrillo">0</span></label>
+        <input id="brillo" type="range" min="-50" max="50" value="0">
+        <label>Contraste <span class="val" id="vContraste">0</span></label>
+        <input id="contraste" type="range" min="-50" max="50" value="0">
+        <label>Nitidez <span class="val" id="vNitidez">0</span></label>
+        <input id="nitidez" type="range" min="0" max="100" value="0">
+      </div>
 
       <h2 style="margin-top:16px">5 · Capas <span class="val" id="nCapas">0/10</span></h2>
       <div class="row">
         <button id="addPersona">+ Persona</button>
         <button id="addSticker">+ Sticker</button>
-        <button id="addImagen">+ Imagen</button>
+        <button class="avanzado" id="addImagen">+ Imagen</button>
         <button id="addTexto">+ Texto</button>
       </div>
       <input id="imagenArchivo" type="file" accept="image/*" hidden>
       <div class="capas" id="listaCapas" style="margin-top:10px"></div>
-      <div id="editorCapa" hidden>
+      <div id="editorCapa" class="avanzado" hidden>
         <div id="bloqueTexto">
           <label>Texto</label>
           <input id="textoCapa" type="text">
