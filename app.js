@@ -209,6 +209,7 @@ function aplicarFormato() {
 
 // ---------- video de entrada ----------
 function prepararVideo() {
+  invalidarProceso();
   vw = origen.videoWidth;
   vh = origen.videoHeight;
 
@@ -270,8 +271,16 @@ function alternarReproduccion() {
   else reproducir(false);
 }
 
-// ---------- un cuadro ----------
-async function procesarFrame() {
+// ---------- recorte de la persona ----------
+const FPS_PROC = 12;          // cuadros por segundo que se recortan y se guardan
+let cuadrosFg = null;         // un WebP con alfa por cuadro, cuando el video ya está procesado
+let procesando = false;
+let cancelarProc = false;
+const bitmapsFg = new Map();  // cuadros ya decodificados, listos para dibujar
+const pidiendoFg = new Set();
+
+// Recorta la persona del cuadro actual del video y la deja en fgCanvas (no dibuja la salida).
+async function recortarCuadro() {
   pCtx.drawImage(origen, 0, 0, procW, procH);
   const data = pCtx.getImageData(0, 0, procW, procH).data;
   const n = procW * procH;
@@ -315,8 +324,79 @@ async function procesarFrame() {
     fgCtx.globalCompositeOperation = 'source-over';
   }
   tieneFg = true;
-  componer();
-  ajustar();
+}
+
+function invalidarProceso() {
+  cuadrosFg = null;
+  for (const bm of bitmapsFg.values()) bm.close();
+  bitmapsFg.clear();
+  pidiendoFg.clear();
+}
+
+// Mueve el video a un instante y espera a que el cuadro esté listo.
+function esperarSeek(t) {
+  return new Promise((res) => {
+    if (Math.abs(origen.currentTime - t) < 0.001) return res();
+    const fin = () => { origen.removeEventListener('seeked', fin); clearTimeout(tmo); res(); };
+    const tmo = setTimeout(fin, 4000);
+    origen.addEventListener('seeked', fin);
+    origen.currentTime = t;
+  });
+}
+
+// Recorre todo el video cuadro por cuadro y guarda cada persona recortada.
+async function procesarVideo() {
+  if (procesando) return false;
+  if (!origen.src || !origen.duration || !outW) return false;
+  procesando = true;
+  cancelarProc = false;
+  invalidarProceso();
+  $('vistaPrevia').textContent = 'Cancelar';
+  try {
+    await asegurarModelo();
+    if (!session) throw new Error('no se pudo cargar el modelo de recorte');
+    estadosIniciales();
+    origen.pause();
+    const total = Math.ceil(origen.duration * FPS_PROC);
+    const lista = [];
+    for (let i = 0; i < total; i++) {
+      if (cancelarProc) break;
+      await esperarSeek(i / FPS_PROC);
+      await recortarCuadro();
+      lista.push(await new Promise((res) => fgCanvas.toBlob(res, 'image/webp', 0.92)));
+      setEstado(`Procesando el video… ${Math.round(((i + 1) / total) * 100)}%. Tocá Cancelar para parar.`);
+    }
+    if (cancelarProc || lista.length < total) {
+      setEstado('Procesamiento cancelado.');
+      return false;
+    }
+    cuadrosFg = lista;
+    origen.currentTime = 0;
+    setEstado('Video procesado.');
+    return true;
+  } catch (err) {
+    anotar('ERROR', 'procesar: ' + err.message);
+    setEstado('No pude procesar el video: ' + err.message);
+    return false;
+  } finally {
+    procesando = false;
+    $('vistaPrevia').textContent = 'Ver';
+  }
+}
+
+// Devuelve el cuadro recortado listo para dibujar y pide decodificar los siguientes.
+function fgParaCuadro(idx) {
+  for (let k = idx; k <= idx + 3 && k < cuadrosFg.length; k++) {
+    if (bitmapsFg.has(k) || pidiendoFg.has(k)) continue;
+    pidiendoFg.add(k);
+    createImageBitmap(cuadrosFg[k])
+      .then((bm) => { pidiendoFg.delete(k); if (cuadrosFg) bitmapsFg.set(k, bm); else bm.close(); })
+      .catch(() => pidiendoFg.delete(k));
+  }
+  for (const [k, bm] of bitmapsFg) {
+    if (k < idx - 2 || k > idx + 6) { bm.close(); bitmapsFg.delete(k); }
+  }
+  return bitmapsFg.get(idx) || null;
 }
 
 // Tamaño y caja de cada capa en el cuadro de salida (para dibujar y para tocar).
@@ -563,8 +643,10 @@ canvas.addEventListener('pointerup', () => {
 async function reproducir(grabar) {
   if (!origen.src || !outW) return;
   if (playing) return;
-  await asegurarModelo();
-  estadosIniciales();
+  if (!cuadrosFg) {
+    const ok = await procesarVideo();
+    if (!ok) return;
+  }
 
   if (!audioCtx) {
     audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -599,6 +681,9 @@ async function reproducir(grabar) {
   const motor = motorUsado === 'webgpu' ? 'GPU' : 'CPU';
   setEstado((grabar ? 'Grabando… tocá la imagen para cortar.' : 'Reproduciendo… tocá la imagen para parar.') + ` (recorte en ${motor})`);
   origen.onended = () => detener(true);
+  for (let k = 0; k < 4 && k < cuadrosFg.length; k++) {
+    if (!bitmapsFg.has(k)) bitmapsFg.set(k, await createImageBitmap(cuadrosFg[k]));
+  }
   await origen.play();
   alCuadro();
 }
@@ -606,15 +691,16 @@ async function reproducir(grabar) {
 // ---------- bucle en tiempo real ----------
 function alCuadro() {
   if (!playing) return;
-  if (!busy) {
-    busy = true;
-    procesarFrame()
-      .catch((err) => { console.error(err); setEstado('Error: ' + err.message); playing = false; })
-      .finally(() => { busy = false; });
-  } else if (tieneFg) {
-    // El recorte va más lento que el video: mientras tanto dibujamos el fondo y el video
-    // en tiempo real, así la imagen no se congela y el sonido queda sincronizado.
+  if (cuadrosFg) {
+    const idx = Math.min(cuadrosFg.length - 1, Math.round(origen.currentTime * FPS_PROC));
+    const bm = fgParaCuadro(idx);
+    if (bm) {
+      fgCtx.clearRect(0, 0, procW, procH);
+      fgCtx.drawImage(bm, 0, 0, procW, procH);
+      tieneFg = true;
+    }
     componer();
+    ajustar();
   }
   actualizarBarra();
   if (origen.requestVideoFrameCallback) origen.requestVideoFrameCallback(alCuadro);
@@ -660,6 +746,7 @@ $('archivo').onchange = async (e) => {
   const f = e.target.files[0];
   if (!f) return;
   detener(true);
+  invalidarProceso();
   setEstado('Cargando el video en memoria…');
   // Copia el archivo completo: evita lecturas a demanda del selector de Android que fallan a mitad de reproducción.
   try {
@@ -776,7 +863,7 @@ $('borrarCapa').onclick = () => {
   refrescarVista();
 };
 
-$('vistaPrevia').onclick = () => reproducir(false);
+$('vistaPrevia').onclick = () => { if (procesando) cancelarProc = true; else reproducir(false); };
 $('grabar').onclick = () => reproducir(true);
 $('btnDiag').onclick = () => {
   const d = $('diag');
@@ -807,7 +894,7 @@ $('seek').oninput = (e) => {
   $('tiempo').textContent = `${formatoTiempo(origen.currentTime)} / ${formatoTiempo(origen.duration)}`;
 };
 $('seek').onchange = () => { seekArrastrando = false; refrescarVista(); };
-$('mejorarLuz').onchange = () => refrescarVista();
+$('mejorarLuz').onchange = () => { invalidarProceso(); setEstado('Cambiaste la luz: al tocar Ver se vuelve a procesar el video.'); refrescarVista(); };
 
 canvas.onclick = () => {
   if (ignorarClick) { ignorarClick = false; return; }
