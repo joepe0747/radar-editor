@@ -179,6 +179,16 @@
         <label>Velocidad del guión: <span id="velTeleTxt">40</span> px/s</label>
         <input id="velTele" type="range" min="10" max="120" value="40">
         <button id="btnVoz" class="primary">Grabar voz</button>
+        <p><strong>Bloques del guion</strong></p>
+        <p class="nota">Cada párrafo es un bloque de voz. Una línea [IMAGEN: descripción] va en su propio párrafo y se asocia al bloque anterior. [CAMARA] y [CAMARA recorte] marcan bloques de cámara (todavía no se graban en esta fase).</p>
+        <button id="btnParsear">Preparar bloques</button>
+        <div id="listaBloques"></div>
+        <p id="bloqueTexto" class="muted"></p>
+        <p id="bloqueImagenes" class="nota"></p>
+        <button id="btnGrabarBloque" class="primary" disabled>Grabar bloque</button>
+        <button id="btnEscuchar" disabled>Escuchar bloque</button>
+        <button id="btnSiguiente" disabled>Siguiente</button>
+        <audio id="audioBloque" controls hidden></audio>
       </section>
 
       <section class="card panel" data-panel="fondo">

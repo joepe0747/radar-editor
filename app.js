@@ -1,5 +1,6 @@
 import { aFaststart } from './faststart.mjs';
 import { guardar, leer, borrar, borrarTodo, pedirPersistencia } from './persistencia.mjs';
+import { parsearGuion, claveClip } from './guion.mjs';
 // Radar Editor · recorte de persona (RVM, ONNX Runtime Web) + fondo + capas + brillo/contraste/nitidez
 // + formatos de salida (9:16 y 16:9) + encuadre + zonas seguras.
 // Todo corre en el navegador. El video no se sube a ningún servidor.
@@ -1141,6 +1142,150 @@ function pararVoz() {
 
 $('btnVoz').onclick = () => grabarVoz();
 $('velTele').oninput = () => { $('velTeleTxt').textContent = $('velTele').value; };
+
+// ---------- bloques del guion: grabación de voz por bloque ----------
+// Cada bloque de voz guarda su audio en el dispositivo (IndexedDB). Los de cámara todavía no se graban.
+let bloques = [];
+let bloqueIdx = 0;
+let grabandoBloque = false;
+let recBloque = null, chunksBloque = [], streamBloque = null;
+let urlAudioBloque = null;
+const clipsBloque = new Map();   // clave -> Blob
+
+function etiquetaBloque(b) {
+  if (b.tipo === 'camara') return b.recorte ? 'Cámara con recorte' : 'Cámara sin recorte';
+  return b.texto.slice(0, 28) + (b.texto.length > 28 ? '…' : '');
+}
+
+function tieneClip(b) {
+  return b.tipo === 'voz' && clipsBloque.has(claveClip(b));
+}
+
+function pintarBloques() {
+  const lista = $('listaBloques');
+  lista.innerHTML = '';
+  bloques.forEach((b, i) => {
+    const btn = document.createElement('button');
+    btn.className = 'capa' + (i === bloqueIdx ? ' sel' : '');
+    btn.textContent = `${i + 1}. ${etiquetaBloque(b)}${tieneClip(b) ? ' ✓' : ''}`;
+    btn.onclick = () => { if (!grabandoBloque) { bloqueIdx = i; pintarBloques(); } };
+    lista.appendChild(btn);
+  });
+
+  const b = bloques[bloqueIdx];
+  $('bloqueTexto').textContent = !b ? '' : b.tipo === 'camara'
+    ? 'Bloque de cámara: se graba en la próxima fase. Pasá al siguiente.'
+    : b.texto;
+  $('bloqueImagenes').textContent = b && b.imagenes.length
+    ? 'Imagen: ' + b.imagenes.map((i) => i.prompt).join(' · ')
+    : '';
+
+  const grabable = Boolean(b) && b.tipo === 'voz';
+  $('btnGrabarBloque').disabled = !grabable;
+  $('btnGrabarBloque').textContent = grabandoBloque ? 'Parar bloque' : (tieneClip(b) ? 'Regrabar bloque' : 'Grabar bloque');
+  $('btnEscuchar').disabled = !tieneClip(b) || grabandoBloque;
+  $('btnSiguiente').disabled = !b || grabandoBloque || bloqueIdx >= bloques.length - 1;
+}
+
+async function prepararBloques() {
+  if (grabandoBloque) return;
+  bloques = parsearGuion($('guion').value);
+  bloqueIdx = 0;
+  clipsBloque.clear();
+  for (const b of bloques) {
+    if (b.tipo !== 'voz') continue;
+    const clave = claveClip(b);
+    const blob = await leer(clave).catch(() => null);
+    if (blob) clipsBloque.set(clave, blob);
+  }
+  pintarBloques();
+  const grabados = bloques.filter(tieneClip).length;
+  const voces = bloques.filter((b) => b.tipo === 'voz').length;
+  setEstado(`Guion listo: ${bloques.length} bloques (${voces} de voz, ${grabados} ya grabados).`);
+}
+
+function elegirMimeAudio() {
+  const candidatos = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'];
+  return candidatos.find((m) => MediaRecorder.isTypeSupported(m)) || 'audio/webm';
+}
+
+async function grabarBloque() {
+  if (grabandoBloque) return pararBloque();
+  const b = bloques[bloqueIdx];
+  if (!b || b.tipo !== 'voz') return;
+  if (typeof MediaRecorder === 'undefined') {
+    setEstado('Este navegador no puede grabar audio. Probá con Chrome.');
+    return;
+  }
+
+  let mic;
+  try {
+    mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  } catch (err) {
+    anotar('ERROR', `micrófono: ${err.name}`);
+    setEstado('No hay permiso para el micrófono. Permitilo en el navegador y volvé a intentar.');
+    return;
+  }
+
+  const clave = claveClip(b);
+  const mime = elegirMimeAudio();
+  streamBloque = mic;
+  chunksBloque = [];
+  recBloque = new MediaRecorder(mic, { mimeType: mime });
+  recBloque.ondataavailable = (e) => { if (e.data && e.data.size) chunksBloque.push(e.data); };
+  recBloque.onstop = async () => {
+    mic.getTracks().forEach((t) => t.stop());
+    const blob = new Blob(chunksBloque, { type: mime.split(';')[0] });
+    clipsBloque.set(clave, blob);
+    try {
+      await guardar(clave, blob);
+      setEstado(`Bloque ${bloqueIdx + 1} grabado y guardado.`);
+    } catch (err) {
+      anotar('ERROR', `guardar bloque: ${err.message}`);
+      setEstado('No pude guardar el audio del bloque. Probá de nuevo.');
+    }
+    pintarBloques();
+  };
+
+  $('teleTexto').textContent = b.texto;
+  $('teleTexto').style.transform = 'translateY(0)';
+  $('teleOverlay').hidden = false;
+  recBloque.start(500);
+  grabandoBloque = true;
+  setEstado(`Grabando bloque ${bloqueIdx + 1}… tocá "Parar bloque" al terminar.`);
+  pintarBloques();
+}
+
+function pararBloque() {
+  if (!grabandoBloque) return;
+  grabandoBloque = false;
+  $('teleOverlay').hidden = true;
+  if (recBloque && recBloque.state !== 'inactive') recBloque.stop();
+  pintarBloques();
+}
+
+function siguienteBloque() {
+  if (grabandoBloque || bloqueIdx >= bloques.length - 1) return;
+  bloqueIdx++;
+  pintarBloques();
+}
+
+function escucharBloque() {
+  const b = bloques[bloqueIdx];
+  const blob = b && clipsBloque.get(claveClip(b));
+  if (!blob) return;
+  if (urlAudioBloque) URL.revokeObjectURL(urlAudioBloque);
+  urlAudioBloque = URL.createObjectURL(blob);
+  const a = $('audioBloque');
+  a.hidden = false;
+  a.src = urlAudioBloque;
+  a.play().catch(() => setEstado('Tocá el reproductor para escuchar el bloque.'));
+}
+
+$('btnParsear').onclick = () => prepararBloques();
+$('btnGrabarBloque').onclick = () => grabarBloque();
+$('btnEscuchar').onclick = () => escucharBloque();
+$('btnSiguiente').onclick = () => siguienteBloque();
 $('btnDiag').onclick = () => {
   const d = $('diag');
   d.hidden = !d.hidden;

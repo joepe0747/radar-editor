@@ -1,7 +1,7 @@
 // Caché de la app. La app (HTML, JS, manifest) se pide primero a la red, así una copia instalada
 // siempre recibe la versión nueva. Si no hay conexión, usa la copia guardada.
 // Los archivos pesados (modelo, fondos, íconos, stickers) van primero a la caché.
-const CACHE = 'radar-editor-v26';
+const CACHE = 'radar-editor-v27';
 const ARCHIVOS = [
   './', './index.html', './app.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png',
