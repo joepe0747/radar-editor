@@ -67,7 +67,15 @@ export function parsearGuion(texto) {
     }
 
     if (SECCION_PRODUCCION.test(p)) {
-      bloques.push(nuevoBloque('nota', { texto: p, seccion: p.split(':')[0].trim() }));
+      const seccion = p.split(':')[0].trim();
+      // Las viñetas de TEXTO EN PANTALLA se convierten en bloques de texto, que se muestran sobre el video.
+      if (/^TEXTO EN PANTALLA/i.test(seccion)) {
+        for (const linea of p.split('\n')) {
+          const m = linea.match(/^\s*[·•-]\s*(.+)$/);
+          if (m) bloques.push(nuevoBloque('texto', { texto: m[1].trim() }));
+        }
+      }
+      bloques.push(nuevoBloque('nota', { texto: p, seccion }));
       enProduccion = true;
       continue;
     }

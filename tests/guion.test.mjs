@@ -62,6 +62,17 @@ No esperes a que te pase.
   assert.equal(b[1].tipo, 'voz');
 }
 
+// 2c. Viñetas de TEXTO EN PANTALLA se convierten en bloques de texto
+{
+  const b = parsearGuion(`GANCHO (0:00–0:03): Hola.
+
+TEXTO EN PANTALLA:
+· ⚠️ Nueva estafa
+· NO des tu clave`);
+  const textos = b.filter((x) => x.tipo === 'texto').map((x) => x.texto);
+  assert.deepEqual(textos, ['⚠️ Nueva estafa', 'NO des tu clave']);
+}
+
 // 3. Sección con nombre sin tiempos
 {
   const b = parsearGuion('CIERRE / CTA: Compartilo con tu familia.');

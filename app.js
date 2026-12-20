@@ -1128,6 +1128,53 @@ function agujeroPantalla(img) {
 }
 
 const POSICION_X = { izquierda: 0.28, centro: 0.5, derecha: 0.72 };
+// Primer segundo del video: la portada, que también sirve de miniatura.
+const PORTADA = 1.2;
+
+// Estilo de los títulos: degradado rojo a amarillo, contorno negro, mayúsculas (como la miniatura de referencia).
+// Se puede cambiar con los colores y el degradado de la paleta.
+const ESTILO_TEXTO = { desde: '#ff3b30', hasta: '#ffd60a', contorno: '#000000' };
+
+function lineasTexto(texto, px) {
+  octx.font = `900 ${px}px "Arial Black", Arial, sans-serif`;
+  const palabras = texto.toUpperCase().split(/\s+/).filter(Boolean);
+  const salida = [];
+  let actual = '';
+  for (const p of palabras) {
+    const prueba = actual ? `${actual} ${p}` : p;
+    if (actual && octx.measureText(prueba).width > outW * 0.9) {
+      salida.push(actual);
+      actual = p;
+    } else {
+      actual = prueba;
+    }
+  }
+  if (actual) salida.push(actual);
+  return salida;
+}
+
+function dibujarTexto(texto, grande, yCentro) {
+  let px = grande ? outW * 0.13 : outW * 0.07;
+  let lineas = lineasTexto(texto, px);
+  while (lineas.length > 3 && px > outW * 0.04) {
+    px *= 0.9;
+    lineas = lineasTexto(texto, px);
+  }
+  const alto = px * 1.1;
+  const y0 = yCentro - ((lineas.length - 1) * alto) / 2;
+  octx.font = `900 ${px}px "Arial Black", Arial, sans-serif`;
+  octx.textAlign = 'center';
+  octx.textBaseline = 'middle';
+  const grad = octx.createLinearGradient(0, y0 - alto / 2, 0, y0 + lineas.length * alto);
+  grad.addColorStop(0, ESTILO_TEXTO.desde);
+  grad.addColorStop(1, ESTILO_TEXTO.hasta);
+  octx.lineJoin = 'round';
+  octx.lineWidth = px * 0.18;
+  octx.strokeStyle = ESTILO_TEXTO.contorno;
+  lineas.forEach((l, i) => octx.strokeText(l, outW / 2, y0 + i * alto));
+  octx.fillStyle = grad;
+  lineas.forEach((l, i) => octx.fillText(l, outW / 2, y0 + i * alto));
+}
 
 // Exporta el video armando los bloques de voz en orden, con sus imágenes en la palabra indicada.
 async function exportarBloques() {
@@ -1145,19 +1192,28 @@ async function exportarBloques() {
   // 1. Plan: cada bloque de voz con su audio recortado y sus imágenes
   const plan = [];
   const porPadre = new Map();
-  let t = 0;
+  let t = PORTADA;
   for (const [i, b] of bloques.entries()) {
     if (b.tipo !== 'voz') continue;
     const clave = claveClip(b);
     const blob = clipsBloque.get(clave);
     const r = recortesBloque.get(clave);
     const buf = await actx.decodeAudioData(await blob.arrayBuffer());
-    const entrada = { t0: t, dur: r ? r.fin - r.inicio : buf.duration, off: r ? r.inicio : 0, buf, imgs: [], palabras: palabrasDe(b.texto) };
+    const entrada = { t0: t, dur: r ? r.fin - r.inicio : buf.duration, off: r ? r.inicio : 0, buf, imgs: [], textos: [], palabras: palabrasDe(b.texto) };
     plan.push(entrada);
     porPadre.set(i, entrada);
     t += entrada.dur;
   }
   const total = t;
+
+  // Textos de pantalla: el primero es el título (arriba, también en la portada); cada uno siguiente va al bloque de voz que le toca
+  const textosGuion = bloques.filter((b) => b.tipo === 'texto');
+  const titulo = textosGuion.length ? textosGuion[0].texto : null;
+  if (plan.length) {
+    textosGuion.forEach((tx, k) => {
+      plan[Math.min(k, plan.length - 1)].textos.push({ texto: tx.texto, grande: k === 0 });
+    });
+  }
 
   for (const [k, b] of bloques.entries()) {
     if (b.tipo !== 'imagen') continue;
@@ -1233,7 +1289,12 @@ async function exportarBloques() {
     }
     octx.globalAlpha = 1;
     octx.drawImage(bgCanvas, 0, 0, outW, outH);
+    if (seg < PORTADA && titulo) dibujarTexto(titulo, true, outH * 0.45);
     for (const e of plan) {
+      for (const tx of e.textos) {
+        if (seg < e.t0 || seg > e.t0 + e.dur) continue;
+        dibujarTexto(tx.texto, tx.grande, tx.grande ? outH * 0.16 : outH * 0.8);
+      }
       for (const im of e.imgs) {
         if (seg < im.t0 || seg > im.t1) continue;
         dibujarImagenBloque(im);
@@ -1347,6 +1408,7 @@ function etiquetaBloque(b) {
   if (b.tipo === 'camara') return b.recorte ? 'Cámara con recorte' : 'Cámara sin recorte';
   if (b.tipo === 'imagen') return `Imagen${b.sugerida ? ' sugerida' : ''}: ${b.prompt.slice(0, 22)}…`;
   if (b.tipo === 'nota') return `Nota: ${b.texto.slice(0, 22)}…`;
+  if (b.tipo === 'texto') return `Texto en pantalla${textoNumero(bloques.indexOf(b)) === 0 ? ' (título)' : ''}`;
   return (b.seccion ? `${b.seccion}: ` : '') + b.texto.slice(0, 26) + (b.texto.length > 26 ? '…' : '');
 }
 
@@ -1356,6 +1418,13 @@ function tieneClip(b) {
 
 function tieneImagen(b) {
   return b.tipo === 'imagen' && clipsBloque.has(claveImagen(b));
+}
+
+// Número de orden del bloque de texto (0 = título).
+function textoNumero(i) {
+  let n = 0;
+  for (let k = 0; k < i; k++) if (bloques[k].tipo === 'texto') n++;
+  return n;
 }
 
 function botonFila(texto, accion) {
@@ -1377,6 +1446,19 @@ function pintarBloques() {
     btn.textContent = `${i + 1}. ${etiquetaBloque(b)}${tieneClip(b) || tieneImagen(b) ? ' ✓' : ''}`;
     btn.onclick = () => { if (!grabandoBloque) { bloqueIdx = i; pintarBloques(); } };
     fila.appendChild(btn);
+    if (b.tipo === 'texto') {
+      // el texto se puede corregir aquí mismo; el cambio se guarda en el dispositivo
+      const campo = document.createElement('input');
+      campo.type = 'text';
+      campo.value = b.texto;
+      campo.style.cssText = 'flex:1 1 100%;';
+      campo.onchange = () => {
+        b.texto = campo.value.trim();
+        guardar('txtedit:' + textoNumero(i), b.texto).catch(() => {});
+        pintarBloques();
+      };
+      fila.appendChild(campo);
+    }
     if (b.tipo === 'imagen') {
       fila.appendChild(botonFila(tieneImagen(b) ? 'Cambiar imagen' : 'Añadir imagen', () => elegirImagen(i)));
       const copiar = botonFila('Copiar prompt y abrir Gemini', () => generarConGemini(i));
@@ -1479,6 +1561,11 @@ async function prepararBloques() {
     }
   }
   pintarBloques();
+  for (const [i, b] of bloques.entries()) {
+    if (b.tipo !== 'texto') continue;
+    const editado = await leer('txtedit:' + textoNumero(i)).catch(() => null);
+    if (editado) b.texto = editado;
+  }
   const grabados = bloques.filter(tieneClip).length;
   const voces = bloques.filter((b) => b.tipo === 'voz').length;
   setEstado(`Guion listo: ${bloques.length} bloques (${voces} de voz, ${grabados} ya grabados).`);
