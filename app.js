@@ -37,6 +37,7 @@ const fgCanvas = document.createElement('canvas');  // persona con alfa, en reso
 const fgCtx = fgCanvas.getContext('2d');
 
 let session = null;
+let motorUsado = 'wasm';      // 'webgpu' (GPU) o 'wasm' (CPU)
 let rec = null;               // estados recurrentes del modelo (r1i..r4i)
 let dsTensor = null;
 let bgSrc = null;
@@ -72,10 +73,22 @@ function formatoActual() { return FORMATOS[$('formato').value] || FORMATOS.verti
 function encuadreActual() { return $('encuadre').value; }
 
 // ---------- modelo ----------
+// Prueba la GPU (WebGPU) si el navegador la ofrece; si no, usa la CPU (WASM).
+// Si la GPU falla al crear la sesión, cae a la CPU sin romper nada.
 async function asegurarModelo() {
   if (session) return;
   setEstado('Cargando modelo de recorte… (la primera vez tarda un poco)');
-  session = await ort.InferenceSession.create('model/rvm.onnx', { executionProviders: ['wasm'] });
+  const candidatos = navigator.gpu ? ['webgpu', 'wasm'] : ['wasm'];
+  for (const ep of candidatos) {
+    try {
+      session = await ort.InferenceSession.create('model/rvm.onnx', { executionProviders: [ep] });
+      motorUsado = ep;
+      break;
+    } catch (err) {
+      console.warn(`No se pudo usar ${ep}:`, err);
+    }
+  }
+  if (!session) throw new Error('No se pudo cargar el modelo de recorte en este navegador');
   dsTensor = new ort.Tensor('float32', new Float32Array([1.0]), [1]);
 }
 
@@ -529,7 +542,8 @@ async function reproducir(grabar) {
   }
 
   playing = true;
-  setEstado(grabar ? 'Grabando… tocá la imagen para cortar.' : 'Reproduciendo… tocá la imagen para parar.');
+  const motor = motorUsado === 'webgpu' ? 'GPU' : 'CPU';
+  setEstado((grabar ? 'Grabando… tocá la imagen para cortar.' : 'Reproduciendo… tocá la imagen para parar.') + ` (recorte en ${motor})`);
   origen.onended = () => detener(true);
   await origen.play();
   alCuadro();
