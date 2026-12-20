@@ -523,6 +523,7 @@ async function reproducir(grabar) {
   mediaSrc.connect(audioCtx.destination);
 
   origen.currentTime = 0;
+  origen.muted = false;   // el audio tiene que salir por los parlantes y entrar a la grabación
   if (grabar) {
     if (typeof MediaRecorder === 'undefined') {
       setEstado('Este navegador no puede grabar video. Probá con Chrome.');
