@@ -1356,6 +1356,7 @@ let urlAudioBloque = null;
 const clipsBloque = new Map();   // clave -> Blob
 const recortesBloque = new Map(); // clave de voz -> { inicio, fin, duracion } en segundos (silencios recortados)
 const posicionesImagen = new Map(); // clave de imagen -> { presentacion, posicion, momento, duracion }
+const copiadoPrompt = new Set();    // claves de imagen cuyo prompt ya se copió y abrió en Gemini
 const palabrasDe = (t) => t.split(/\s+/).filter(Boolean).length;
 
 // Estilo que Radar agrega a todo prompt de imagen (mismo texto que usa la pantalla Crear).
@@ -1398,7 +1399,9 @@ function pintarBloques() {
     fila.appendChild(btn);
     if (b.tipo === 'imagen') {
       fila.appendChild(botonFila(tieneImagen(b) ? 'Cambiar imagen' : 'Añadir imagen', () => elegirImagen(i)));
-      fila.appendChild(botonFila('Copiar prompt y abrir Gemini', () => generarConGemini(i)));
+      const copiar = botonFila('Copiar prompt y abrir Gemini', () => generarConGemini(i));
+      if (copiadoPrompt.has(claveImagen(b))) copiar.style.background = '#b3261e';
+      fila.appendChild(copiar);
       const api = botonFila('Generar con API (próximamente)', () => {});
       api.disabled = true;
       fila.appendChild(api);
@@ -1468,7 +1471,12 @@ async function generarConGemini(i) {
     anotar('ERROR', `portapapeles: ${err.message}`);
   }
   window.open('https://gemini.google.com/app', '_blank', 'noopener');
+  // se marca en rojo para ver de un vistazo qué prompts ya se usaron
+  const clave = claveImagen(b);
+  copiadoPrompt.add(clave);
+  guardar('copiado:' + clave, true).catch(() => {});
   setEstado('Prompt copiado. Generá la imagen en Gemini, descargála y volvé para tocar "Añadir imagen" en este bloque.');
+  pintarBloques();
 }
 
 async function prepararBloques() {
@@ -1487,6 +1495,7 @@ async function prepararBloques() {
     } else {
       const pos = await leer('pos:' + clave).catch(() => null);
       if (pos) posicionesImagen.set(clave, pos);
+      if (await leer('copiado:' + clave).catch(() => null)) copiadoPrompt.add(clave);
     }
   }
   pintarBloques();
@@ -1713,6 +1722,7 @@ $('btnQuitarMusica').onclick = async () => {
   actualizarNotaMusica();
 };
 $('rangoMusica').oninput = (e) => { $('volMusicaTxt').textContent = e.target.value; };
+$('btnPixabay').onclick = () => window.open('https://pixabay.com/es/music/', '_blank', 'noopener');
 
 $('imgPresentacion').onchange = (e) => cambiarPosicion({ presentacion: e.target.value });
 $('imgPosicion').onchange = (e) => cambiarPosicion({ posicion: e.target.value });
