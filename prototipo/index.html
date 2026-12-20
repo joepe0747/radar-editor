@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Radar · Prototipo técnico de video</title>
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort.all.min.js"></script>
 <style>
   body { margin: 0; font-family: system-ui, sans-serif; background: #0c1120; color: #e6ebf5; padding: 16px; }
   h1 { font-size: 20px; margin: 0 0 4px; }
@@ -38,6 +39,11 @@
 <p class="nota">Esta prueba <b>recodifica</b> el video a H.264 y muestra cuántos cuadros logró procesar en tiempo real. Todavía no copia el flujo original ni incluye audio.</p>
 <button id="btnExportar" disabled>Exportar prueba</button>
 <div id="exportacion"></div>
+
+<h2>4 · Modelos de recorte (mismo cuadro)</h2>
+<p class="nota">Mide el tiempo por cuadro de cada variante del modelo actual. El modelo liviano de Google todavía no está incluido: necesita una versión ONNX que hay que preparar y verificar.</p>
+<button id="btnModelos" disabled>Comparar modelos</button>
+<div id="modelos"></div>
 
 <h2>Registro</h2>
 <pre id="log"></pre>
@@ -86,6 +92,7 @@ $('archivo').onchange = async (e) => {
   })}</table>`;
   $('btnExportar').disabled = !v || !v.codecWeb && v.nombreCodec !== 'H.265 (HEVC)';
   $('btnMedir').disabled = false;
+  $('btnModelos').disabled = false;
   log(`Identificado: ${v ? v.nombreCodec : 'sin video'} ${v ? v.ancho + '×' + v.alto : ''}`);
 };
 
@@ -190,6 +197,69 @@ $('btnExportar').onclick = async () => {
     log('ERROR exportación: ' + err.message);
   } finally {
     $('btnExportar').disabled = false;
+  }
+};
+
+// Paso 4: tiempo por cuadro de cada variante del modelo actual
+$('btnModelos').onclick = async () => {
+  $('btnModelos').disabled = true;
+  const out = $('modelos');
+  out.innerHTML = '<p class="nota">Midiendo… puede tardar un par de minutos.</p>';
+  try {
+    if (typeof ort === 'undefined') throw new Error('no se cargó onnxruntime-web');
+    const vw = visor.videoWidth, vh = visor.videoHeight;
+    const pk = 480 / Math.max(vw, vh);
+    const W = Math.round((vw * pk) / 8) * 8, H = Math.round((vh * pk) / 8) * 8;
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const cx = c.getContext('2d', { willReadFrequently: true });
+    visor.currentTime = Math.min(1, visor.duration / 2);
+    await new Promise((r) => visor.addEventListener('seeked', r, { once: true }));
+    cx.drawImage(visor, 0, 0, W, H);
+    const d = cx.getImageData(0, 0, W, H).data;
+    const n = W * H;
+    const src = new Float32Array(3 * n);
+    for (let i = 0; i < n; i++) {
+      const p = i * 4;
+      src[i] = d[p] / 255; src[n + i] = d[p + 1] / 255; src[2 * n + i] = d[p + 2] / 255;
+    }
+    const z = () => new ort.Tensor('float32', new Float32Array(1), [1, 1, 1, 1]);
+    const ds = new ort.Tensor('float32', new Float32Array([1.0]), [1]);
+    const entrada = () => ({
+      src: new ort.Tensor('float32', src, [1, 3, H, W]),
+      r1i: z(), r2i: z(), r3i: z(), r4i: z(), downsample_ratio: ds,
+    });
+
+    const variantes = [
+      { nombre: 'RVM · WASM, 1 hilo (actual)', ep: 'wasm', hilos: 1 },
+      { nombre: 'RVM · WASM, varios hilos', ep: 'wasm', hilos: Math.min(8, navigator.hardwareConcurrency || 4), requiere: true },
+      { nombre: 'RVM · WebGL', ep: 'webgl', hilos: 1 },
+    ];
+    const resultados = {};
+    for (const v of variantes) {
+      if (v.requiere && !self.crossOriginIsolated) {
+        resultados[v.nombre] = 'no disponible: la página no está aislada (faltan los encabezados COOP/COEP)';
+        continue;
+      }
+      try {
+        ort.env.wasm.numThreads = v.hilos;
+        const s = await ort.InferenceSession.create('../model/rvm.onnx', { executionProviders: [v.ep] });
+        await s.run(entrada());                       // calentamiento
+        const t0 = performance.now();
+        await s.run(entrada());
+        const ms = performance.now() - t0;
+        resultados[v.nombre] = `${ms.toFixed(0)} ms por cuadro (${W}×${H})`;
+        log(`${v.nombre}: ${ms.toFixed(0)} ms`);
+      } catch (e) {
+        resultados[v.nombre] = 'falló: ' + e.message;
+        log(`ERROR ${v.nombre}: ${e.message}`);
+      }
+    }
+    out.innerHTML = `<table>${filas(resultados)}</table><p class="nota">Cada variante corre sobre el mismo cuadro. Para comparar calidad, hay que mirar las máscaras; esta prueba mide solo tiempo.</p>`;
+  } catch (err) {
+    out.innerHTML = `<p class="nota">No se pudo medir: ${err.message}</p>`;
+    log('ERROR modelos: ' + err.message);
+  } finally {
+    $('btnModelos').disabled = false;
   }
 };
 
