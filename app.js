@@ -789,7 +789,11 @@ $('btnCopiarDiag').onclick = async () => {
     setEstado('No pude copiar. Seleccioná el texto del diagnóstico a mano.');
   }
 };
-origen.addEventListener('error', () => anotar('ERROR', `video: ${origen.error ? origen.error.code + ' ' + (origen.error.message || '') : 'desconocido'}`));
+origen.addEventListener('error', () => {
+  anotar('ERROR', `video: ${origen.error ? origen.error.code + ' ' + (origen.error.message || '') : 'desconocido'}`);
+  playing = false;
+  setEstado('Este video no se puede leer en tu navegador. Probá con otro archivo (por ejemplo, un video grabado con la cámara) y mandame el diagnóstico.');
+});
 $('btnPlay').onclick = () => alternarReproduccion();
 $('btnPlayBarra').onclick = () => alternarReproduccion();
 $('seek').onpointerdown = () => { seekArrastrando = true; };
