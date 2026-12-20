@@ -1181,15 +1181,6 @@ async function exportarBloques() {
     });
   }
 
-  // 2. Sticker de celular, si alguna imagen lo usa
-  let sticker = null, hueco = null;
-  if (plan.some((e) => e.imgs.some((im) => im.pos.presentacion === 'celular'))) {
-    sticker = new Image();
-    sticker.src = STICKER_MANO;
-    await sticker.decode();
-    hueco = agujeroPantalla(sticker);
-  }
-
   // 3. Grabación: el canvas se dibuja a la vez que suena el audio, así quedan sincronizados
   const mime = elegirMime();
   const stream = new MediaStream([
@@ -1245,7 +1236,7 @@ async function exportarBloques() {
     for (const e of plan) {
       for (const im of e.imgs) {
         if (seg < im.t0 || seg > im.t1) continue;
-        dibujarImagenBloque(im, sticker, hueco);
+        dibujarImagenBloque(im);
       }
     }
     setEstado(`Armando el video… ${Math.min(seg, total).toFixed(0)} de ${total.toFixed(0)} s`);
@@ -1254,30 +1245,14 @@ async function exportarBloques() {
   requestAnimationFrame(dibujar);
 }
 
-function dibujarImagenBloque(im, sticker, hueco) {
+// Las imágenes rectangulares o cuadradas se dibujan tal cual. El sticker del celular lo pone el usuario a mano.
+function dibujarImagenBloque(im) {
   const { pos, img } = im;
   const cx = (POSICION_X[pos.posicion] || 0.5) * outW;
   const cy = outH * 0.42;
-  if (pos.presentacion === 'celular' && sticker && hueco) {
-    const w = outW * 0.7;
-    const h = w * sticker.naturalHeight / sticker.naturalWidth;
-    const x = cx - w / 2, y = cy - h / 2;
-    const sx = x + hueco.x * w, sy = y + hueco.y * h, sw = hueco.w * w, sh = hueco.h * h;
-    // la imagen va detrás del sticker y llena la pantalla; lo que sobra se recorta en el borde del hueco
-    const k = Math.max(sw / img.naturalWidth, sh / img.naturalHeight);
-    const iw = img.naturalWidth * k, ih = img.naturalHeight * k;
-    octx.save();
-    octx.beginPath();
-    octx.rect(sx, sy, sw, sh);
-    octx.clip();
-    octx.drawImage(img, sx + (sw - iw) / 2, sy + (sh - ih) / 2, iw, ih);
-    octx.restore();
-    octx.drawImage(sticker, x, y, w, h);
-  } else {
-    const w = outW * 0.6;
-    const h = w * img.naturalHeight / img.naturalWidth;
-    octx.drawImage(img, cx - w / 2, cy - h / 2, w, h);
-  }
+  const w = outW * 0.6;
+  const h = w * img.naturalHeight / img.naturalWidth;
+  octx.drawImage(img, cx - w / 2, cy - h / 2, w, h);
 }
 
 // ---------- modo voz: teleprompter con audio, sin video ----------
@@ -1646,7 +1621,7 @@ async function medirRecorte(blob) {
 }
 
 // ---------- posición de cada imagen dentro de su bloque de voz ----------
-const POSICION_DEFAULT = { presentacion: 'celular', posicion: 'centro', momento: 0, duracion: 2.5 };
+const POSICION_DEFAULT = { presentacion: 'libre', posicion: 'centro', momento: 0, duracion: 2.5 };
 
 function posicionDe(b) {
   return posicionesImagen.get(claveImagen(b)) || { ...POSICION_DEFAULT };
