@@ -144,6 +144,9 @@
           <div class="banda abajo"></div>
           <div class="area"></div>
         </div>
+        <div id="teleOverlay" hidden style="position:absolute;inset:0;overflow:hidden;background:rgba(0,0,0,.6);color:#fff;font-size:5vw;line-height:1.35;">
+          <div id="teleTexto" style="position:absolute;left:6%;right:6%;top:100%;white-space:pre-wrap;"></div>
+        </div>
       </div>
       <video id="origen" playsinline hidden></video>
       <div id="estado">Elegí un video para empezar.</div>
@@ -170,6 +173,12 @@
         <button id="btnEditarExportado">Editar un video exportado</button>
         <input id="editarExportado" type="file" accept="video/*" hidden>
         <p class="nota">Un video exportado ya trae la persona recortada: se puede agregar pegatinas y texto, pero no mover la persona por separado.</p>
+        <p><strong>Modo voz (sin video)</strong></p>
+        <p class="nota">Grabás tu voz leyendo el guión sobre el fondo y las pegatinas. No usa la cámara ni procesa video. El guión se ve en pantalla mientras grabás, pero no sale en el archivo.</p>
+        <textarea id="guion" rows="6" placeholder="Escribí o pegá el guión acá"></textarea>
+        <label>Velocidad del guión: <span id="velTeleTxt">40</span> px/s</label>
+        <input id="velTele" type="range" min="10" max="120" value="40">
+        <button id="btnVoz" class="primary">Grabar voz</button>
       </section>
 
       <section class="card panel" data-panel="fondo">

@@ -1071,6 +1071,76 @@ $('borrarCapa').onclick = () => {
 
 $('vistaPrevia').onclick = () => { if (procesando) cancelarProc = true; else reproducir(false); };
 $('grabar').onclick = () => reproducir(true);
+
+// ---------- modo voz: teleprompter con audio, sin video ----------
+// Graba el fondo + capas (pegatinas, texto, imágenes) con el micrófono como audio.
+// El guión se muestra solo en pantalla mientras se graba; no se incorpora al archivo.
+let grabandoVoz = false;
+let recVoz = null, chunksVoz = [], streamVoz = null, rafVoz = 0, tInicioVoz = 0;
+
+function dibujarVoz() {
+  if (!grabandoVoz) return;
+  componer();
+  ajustar();
+  const seg = (performance.now() - tInicioVoz) / 1000;
+  $('teleTexto').style.transform = `translateY(${-seg * Number($('velTele').value)}px)`;
+  setEstado(`Grabando voz… ${Math.floor(seg)} s. Tocá "Parar" para terminar.`);
+  rafVoz = requestAnimationFrame(dibujarVoz);
+}
+
+async function grabarVoz() {
+  if (grabandoVoz) return pararVoz();
+  if (typeof MediaRecorder === 'undefined') {
+    setEstado('Este navegador no puede grabar. Probá con Chrome.');
+    return;
+  }
+  if (playing) detener(true);
+  if (!outW) aplicarFormato();
+
+  let mic;
+  try {
+    mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  } catch (err) {
+    anotar('ERROR', `micrófono: ${err.name}`);
+    setEstado('No hay permiso para el micrófono. Permitilo en el navegador y volvé a intentar.');
+    return;
+  }
+  streamVoz = mic;
+  const video = canvas.captureStream(30).getVideoTracks();
+  const stream = new MediaStream([...video, ...mic.getAudioTracks()]);
+  const mime = elegirMime();
+  chunksVoz = [];
+  recVoz = new MediaRecorder(stream, { mimeType: mime });
+  recVoz.ondataavailable = (e) => { if (e.data && e.data.size) chunksVoz.push(e.data); };
+  recVoz.onstop = () => {
+    // se liberan los dispositivos recién al terminar: así no se corta el último trozo de audio
+    streamVoz.getTracks().forEach((t) => t.stop());
+    descargar(new Blob(chunksVoz, { type: mime.split(';')[0] }));
+    recVoz = null;
+  };
+
+  $('teleTexto').textContent = $('guion').value;
+  $('teleTexto').style.transform = 'translateY(0)';
+  $('teleOverlay').hidden = false;
+  recVoz.start(500);
+  grabandoVoz = true;
+  tInicioVoz = performance.now();
+  $('btnVoz').textContent = 'Parar';
+  dibujarVoz();
+}
+
+function pararVoz() {
+  if (!grabandoVoz) return;
+  grabandoVoz = false;
+  cancelAnimationFrame(rafVoz);
+  $('teleOverlay').hidden = true;
+  $('btnVoz').textContent = 'Grabar voz';
+  if (recVoz && recVoz.state !== 'inactive') recVoz.stop();
+  setEstado('Listo. Se descargó el video con tu voz.');
+}
+
+$('btnVoz').onclick = () => grabarVoz();
+$('velTele').oninput = () => { $('velTeleTxt').textContent = $('velTele').value; };
 $('btnDiag').onclick = () => {
   const d = $('diag');
   d.hidden = !d.hidden;
