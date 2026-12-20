@@ -55,14 +55,47 @@
     #editorCapa textarea, #editorCapa input[type=text] { width: 100%; padding: 8px; border-radius: 8px; background: #0b1220; color: #e8edf5; border: 1px solid #1d2a40; font-size: 15px; }
     #editorCapa input[type=color] { width: 56px; height: 36px; border: 0; background: none; }
     #editorCapa[hidden], #bloqueTexto[hidden], #bloqueFuente[hidden] { display: none; }
-    .modo { display: flex; gap: 6px; margin-left: auto; }
-    .modo button { padding: 6px 10px; font-size: 13px; background: #121c2e; border: 1px solid #1d2a40; }
+    .modo, .vista { display: flex; gap: 6px; }
+    .modo { margin-left: auto; }
+    .modo button, .vista select { padding: 6px 10px; font-size: 13px; background: #121c2e; border: 1px solid #1d2a40; }
     .modo button.sel { background: #ff7a00; color: #111; font-weight: 700; }
+    .vista select { width: auto; }
     body.simple .avanzado { display: none !important; }
+
+    /* ---- vista: clásica (todas las secciones dentro de una sola tarjeta) ---- */
+    body.vista-clasica .controles { background: #121c2e; border: 1px solid #1d2a40; border-radius: 14px; padding: 14px; }
+    body.vista-clasica .controles > .panel { background: none; border: 0; border-radius: 0; padding: 0 0 14px; margin-bottom: 14px; border-bottom: 1px solid #1d2a40; }
+    body.vista-clasica .controles > .panel:last-child { border-bottom: 0; margin-bottom: 0; }
+    body.vista-clasica #pestanas { display: none; }
+
+    /* ---- vista: tarjetas (cada sección es su propia tarjeta) ---- */
+    body.vista-tarjetas .controles { background: none; border: 0; padding: 0; display: grid; gap: 12px; }
+    body.vista-tarjetas .panel { background: #121c2e; border: 1px solid #1d2a40; border-radius: 14px; padding: 14px; }
+
+    /* ---- vista: pestañas (vista previa arriba, hoja con pestañas abajo) ---- */
+    #pestanas { display: none; }
+    body.vista-pestanas #pestanas { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 10px; }
+    body.vista-pestanas #pestanas button { flex: 0 0 auto; padding: 8px 12px; font-size: 14px; background: #0b1220; border: 1px solid #1d2a40; }
+    body.vista-pestanas #pestanas button.sel { border-color: #ff7a00; color: #ff7a00; }
+    body.vista-pestanas #pestanas button.avanzado { display: none; }
+    body.vista-pestanas main { padding-bottom: 52vh; }
+    body.vista-pestanas .controles { position: fixed; left: 0; right: 0; bottom: 0; max-height: 50vh; overflow-y: auto; background: #121c2e; border: 1px solid #1d2a40; border-radius: 18px 18px 0 0; padding: 12px 16px 16px; z-index: 5; }
+    body.vista-pestanas .panel { display: none; background: none; border: 0; padding: 0; }
+    body.vista-pestanas .panel.activo { display: block; }
+    body.vista-pestanas .controles h2 { display: none; }
+    body.vista-pestanas .controles h2.visible { display: block; }
+    @media (min-width: 820px) { body.vista-pestanas main { grid-template-columns: 1fr; max-width: 560px; } }
   </style>
 </head>
 <body>
   <header class="row">Radar Editor
+    <div class="vista">
+      <select id="vistaSel" aria-label="Diseño de la pantalla">
+        <option value="clasica">Clásica</option>
+        <option value="tarjetas">Tarjetas</option>
+        <option value="pestanas">Pestañas</option>
+      </select>
+    </div>
     <div class="modo" role="group" aria-label="Modo de interfaz">
       <button id="modoSimple" class="sel">Simple</button>
       <button id="modoAvanzado">Avanzado</button>
@@ -84,81 +117,100 @@
       <progress id="prog" value="0" max="1" hidden></progress>
     </section>
 
-    <section class="card">
-      <h2>1 · Video</h2>
-      <input id="archivo" type="file" accept="video/*">
-      <p class="muted">Se procesa en tu navegador. El video no sale de tu celular ni de tu PC.</p>
+    <div class="controles">
+      <nav id="pestanas" aria-label="Secciones">
+        <button data-panel="video" class="sel">Video</button>
+        <button data-panel="fondo">Fondo</button>
+        <button data-panel="formato">Formato</button>
+        <button data-panel="ajustes" class="avanzado">Ajustes</button>
+        <button data-panel="capas">Capas</button>
+        <button data-panel="exportar">Exportar</button>
+      </nav>
 
-      <h2 style="margin-top:16px">2 · Fondo</h2>
-      <div class="fondos" id="fondos"></div>
-      <label class="muted">O subí tu propio fondo:</label>
-      <input id="fondoPropio" type="file" accept="image/*">
+      <section class="card panel activo" data-panel="video">
+        <h2>1 · Video</h2>
+        <input id="archivo" type="file" accept="video/*">
+        <p class="muted">Se procesa en tu navegador. El video no sale de tu celular ni de tu PC.</p>
+      </section>
 
-      <h2 style="margin-top:16px">3 · Formato</h2>
-      <label>Formato de salida</label>
-      <select id="formato">
-        <option value="vertical" selected>9:16 · Shorts, Reels, TikTok, Estados</option>
-        <option value="horizontal">16:9 · YouTube</option>
-      </select>
-      <div class="avanzado">
-        <label>Encuadre</label>
-        <select id="encuadre">
-          <option value="recortar" selected>Recortar (llena el cuadro)</option>
-          <option value="encajar">Encajar (se ve completo, fondo de marca alrededor)</option>
+      <section class="card panel" data-panel="fondo">
+        <h2>2 · Fondo</h2>
+        <div class="fondos" id="fondos"></div>
+        <label class="muted">O subí tu propio fondo:</label>
+        <input id="fondoPropio" type="file" accept="image/*">
+      </section>
+
+      <section class="card panel" data-panel="formato">
+        <h2>3 · Formato</h2>
+        <label>Formato de salida</label>
+        <select id="formato">
+          <option value="vertical" selected>9:16 · Shorts, Reels, TikTok, Estados</option>
+          <option value="horizontal">16:9 · YouTube</option>
         </select>
-        <label class="check"><input id="zonaSegura" type="checkbox" checked> Mostrar zonas seguras (solo en pantalla, no se exporta)</label>
-      </div>
+        <div class="avanzado">
+          <label>Encuadre</label>
+          <select id="encuadre">
+            <option value="recortar" selected>Recortar (llena el cuadro)</option>
+            <option value="encajar">Encajar (se ve completo, fondo de marca alrededor)</option>
+          </select>
+          <label class="check"><input id="zonaSegura" type="checkbox" checked> Mostrar zonas seguras (solo en pantalla, no se exporta)</label>
+        </div>
+      </section>
 
-      <div class="avanzado">
-        <h2 style="margin-top:16px">4 · Ajustes</h2>
+      <section class="card panel avanzado" data-panel="ajustes">
+        <h2>4 · Ajustes</h2>
         <label>Brillo <span class="val" id="vBrillo">0</span></label>
         <input id="brillo" type="range" min="-50" max="50" value="0">
         <label>Contraste <span class="val" id="vContraste">0</span></label>
         <input id="contraste" type="range" min="-50" max="50" value="0">
         <label>Nitidez <span class="val" id="vNitidez">0</span></label>
         <input id="nitidez" type="range" min="0" max="100" value="0">
-      </div>
+      </section>
 
-      <h2 style="margin-top:16px">5 · Capas <span class="val" id="nCapas">0/10</span></h2>
-      <div class="row">
-        <button id="addPersona">+ Persona</button>
-        <button id="addSticker">+ Sticker</button>
-        <button id="addVideo">+ Video</button>
-        <button class="avanzado" id="addImagen">+ Imagen</button>
-        <button id="addTexto">+ Texto</button>
-      </div>
-      <input id="imagenArchivo" type="file" accept="image/*" hidden>
-      <div class="capas" id="listaCapas" style="margin-top:10px"></div>
-      <div id="editorCapa" class="avanzado" hidden>
-        <div id="bloqueTexto">
-          <label>Texto</label>
-          <input id="textoCapa" type="text">
+      <section class="card panel" data-panel="capas">
+        <h2>5 · Capas <span class="val" id="nCapas">0/10</span></h2>
+        <div class="row">
+          <button id="addPersona">+ Persona</button>
+          <button id="addSticker">+ Sticker</button>
+          <button id="addVideo">+ Video</button>
+          <button class="avanzado" id="addImagen">+ Imagen</button>
+          <button id="addTexto">+ Texto</button>
         </div>
-        <div id="bloqueFuente">
-          <label>Tipografía</label>
-          <select id="fuenteCapa"></select>
+        <input id="imagenArchivo" type="file" accept="image/*" hidden>
+        <div class="capas" id="listaCapas" style="margin-top:10px"></div>
+        <div id="editorCapa" class="avanzado" hidden>
+          <div id="bloqueTexto">
+            <label>Texto</label>
+            <input id="textoCapa" type="text">
+          </div>
+          <div id="bloqueFuente">
+            <label>Tipografía</label>
+            <select id="fuenteCapa"></select>
+          </div>
+          <label>Tamaño</label>
+          <input id="escalaCapa" type="range" min="2" max="100" value="40">
+          <label>Opacidad</label>
+          <input id="opacidadCapa" type="range" min="0" max="100" value="100">
+          <label>Color</label>
+          <input id="colorCapa" type="color" value="#ffffff">
+          <div class="row" style="margin-top:10px">
+            <button id="subirCapa">Subir</button>
+            <button id="bajarCapa">Bajar</button>
+            <button id="borrarCapa">Borrar</button>
+          </div>
+          <p class="muted">Tocá una capa en la vista previa y arrastrala para moverla. Se dibuja en el orden de la lista: la de abajo queda arriba en pantalla.</p>
         </div>
-        <label>Tamaño <span class="val" id="vEscala"></span></label>
-        <input id="escalaCapa" type="range" min="2" max="100" value="40">
-        <label>Opacidad</label>
-        <input id="opacidadCapa" type="range" min="0" max="100" value="100">
-        <label>Color</label>
-        <input id="colorCapa" type="color" value="#ffffff">
-        <div class="row" style="margin-top:10px">
-          <button id="subirCapa">Subir</button>
-          <button id="bajarCapa">Bajar</button>
-          <button id="borrarCapa">Borrar</button>
-        </div>
-        <p class="muted">Tocá una capa en la vista previa y arrastrala para moverla. Se dibuja en el orden de la lista: la de abajo queda arriba en pantalla.</p>
-      </div>
+      </section>
 
-      <h2 style="margin-top:16px">6 · Exportar</h2>
-      <div class="row">
-        <button id="vistaPrevia" disabled>Ver</button>
-        <button id="grabar" class="primary" disabled>Grabar y descargar</button>
-      </div>
-      <p class="muted">La grabación corre en tiempo real: dura lo mismo que el video. Dejá la pantalla encendida y no cambies de app.</p>
-    </section>
+      <section class="card panel" data-panel="exportar">
+        <h2>6 · Exportar</h2>
+        <div class="row">
+          <button id="vistaPrevia" disabled>Ver</button>
+          <button id="grabar" class="primary" disabled>Grabar y descargar</button>
+        </div>
+        <p class="muted">La grabación corre en tiempo real: dura lo mismo que el video. Dejá la pantalla encendida y no cambies de app.</p>
+      </section>
+    </div>
   </main>
   <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort.min.js"></script>
   <script src="app.js" type="module"></script>

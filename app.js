@@ -646,6 +646,34 @@ let modoGuardado = 'simple';
 try { modoGuardado = localStorage.getItem('radar-editor-modo') || 'simple'; } catch (e) { /* sin almacenamiento */ }
 aplicarModo(modoGuardado);
 
+// ---------- diseño de la pantalla: clásica, tarjetas o pestañas ----------
+const VISTAS = ['clasica', 'tarjetas', 'pestanas'];
+let panelActivo = 'video';
+
+function mostrarPanel(nombre) {
+  panelActivo = nombre;
+  document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('activo', p.dataset.panel === nombre));
+  document.querySelectorAll('#pestanas button').forEach((b) => b.classList.toggle('sel', b.dataset.panel === nombre));
+}
+
+function aplicarVista(vista) {
+  const v = VISTAS.includes(vista) ? vista : 'clasica';
+  VISTAS.forEach((x) => document.body.classList.remove('vista-' + x));
+  document.body.classList.add('vista-' + v);
+  $('vistaSel').value = v;
+  mostrarPanel(panelActivo);
+  try { localStorage.setItem('radar-editor-vista', v); } catch (e) { /* sin almacenamiento */ }
+}
+
+document.querySelectorAll('#pestanas button').forEach((b) => {
+  b.onclick = () => mostrarPanel(b.dataset.panel);
+});
+$('vistaSel').onchange = (e) => aplicarVista(e.target.value);
+
+let vistaGuardada = 'clasica';
+try { vistaGuardada = localStorage.getItem('radar-editor-vista') || 'clasica'; } catch (e) { /* sin almacenamiento */ }
+aplicarVista(vistaGuardada);
+
 // ---------- arranque ----------
 marcoEl.hidden = !zonaSeguraEl.checked;
 FUENTES.forEach((f) => {
