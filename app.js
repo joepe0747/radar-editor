@@ -164,6 +164,7 @@ function pintarFondos() {
 function cargarFondo(src) {
   return new Promise((resolve, reject) => {
     const im = new Image();
+    im.crossOrigin = 'anonymous';
     im.onload = () => { bgSrc = im; prepararFondo(); resolve(); };
     im.onerror = () => reject(new Error('No pude cargar el fondo'));
     im.src = src;
@@ -380,8 +381,17 @@ function componer() {
   octx.globalAlpha = 1;
 }
 
-// brillo, contraste y nitidez sobre el cuadro compuesto
+// brillo, contraste y nitidez sobre el cuadro compuesto.
+// Si el navegador bloquea la lectura de píxeles (canvas contaminado), se salta el ajuste y se registra.
 function ajustar() {
+  try {
+    ajustarPixeles();
+  } catch (err) {
+    anotar('ERROR', `ajustes de imagen omitidos: ${err.message}`);
+  }
+}
+
+function ajustarPixeles() {
   const brillo = (+$('brillo').value) * 2.55;
   const contraste = (100 + +$('contraste').value) / 100;
   const nitidez = (+$('nitidez').value) / 100;
@@ -459,6 +469,7 @@ function asegurarPersona() {
 
 function cargarImagenCapa(c, src) {
   const im = new Image();
+  im.crossOrigin = 'anonymous';
   im.onload = () => refrescarVista();
   im.onerror = () => setEstado('No pude cargar esa imagen.');
   im.src = src;
