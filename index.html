@@ -180,7 +180,7 @@
         <input id="velTele" type="range" min="10" max="120" value="40">
         <button id="btnVoz" class="primary">Grabar voz</button>
         <p><strong>Bloques del guion</strong></p>
-        <p class="nota">Cada párrafo es un bloque de voz. Una línea [IMAGEN: descripción] va en su propio párrafo y se asocia al bloque anterior. [CAMARA] y [CAMARA recorte] marcan bloques de cámara (todavía no se graban en esta fase).</p>
+        <p class="nota">Al preparar, la app detecta dónde van las imágenes: una marca [IMAGEN: descripción], o frases que empiezan con "Muestra" o "Se ve" dentro de la narración. Cada imagen queda como bloque propio: copiás el prompt, generás en Gemini y volvés a añadirla. Las secciones de producción (plan de tomas, copy, hashtags) se muestran como notas y no se leen. [CAMARA] y [CAMARA recorte] son bloques de cámara, que todavía no se graban.</p>
         <button id="btnParsear">Preparar bloques</button>
         <div id="listaBloques"></div>
         <p id="bloqueTexto" class="muted"></p>
@@ -189,6 +189,7 @@
         <button id="btnEscuchar" disabled>Escuchar bloque</button>
         <button id="btnSiguiente" disabled>Siguiente</button>
         <audio id="audioBloque" controls hidden></audio>
+        <input id="inputImagenBloque" type="file" accept="image/*" hidden>
       </section>
 
       <section class="card panel" data-panel="fondo">

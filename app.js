@@ -1,6 +1,6 @@
 import { aFaststart } from './faststart.mjs';
 import { guardar, leer, borrar, borrarTodo, pedirPersistencia } from './persistencia.mjs';
-import { parsearGuion, claveClip } from './guion.mjs';
+import { parsearGuion, claveClip, claveImagen } from './guion.mjs';
 // Radar Editor · recorte de persona (RVM, ONNX Runtime Web) + fondo + capas + brillo/contraste/nitidez
 // + formatos de salida (9:16 y 16:9) + encuadre + zonas seguras.
 // Todo corre en el navegador. El video no se sube a ningún servidor.
@@ -1152,32 +1152,62 @@ let recBloque = null, chunksBloque = [], streamBloque = null;
 let urlAudioBloque = null;
 const clipsBloque = new Map();   // clave -> Blob
 
+// Estilo que Radar agrega a todo prompt de imagen (mismo texto que usa la pantalla Crear).
+const PROMPT_ESTILO = ' Formato vertical 9:16. Sin texto, letras, números ni logos dentro de la imagen; sin personas reales ni marcas reales.';
+let imagenPendienteIdx = -1;
+
 function etiquetaBloque(b) {
   if (b.tipo === 'camara') return b.recorte ? 'Cámara con recorte' : 'Cámara sin recorte';
-  return b.texto.slice(0, 28) + (b.texto.length > 28 ? '…' : '');
+  if (b.tipo === 'imagen') return `Imagen${b.sugerida ? ' sugerida' : ''}: ${b.prompt.slice(0, 22)}…`;
+  if (b.tipo === 'nota') return `Nota: ${b.texto.slice(0, 22)}…`;
+  return (b.seccion ? `${b.seccion}: ` : '') + b.texto.slice(0, 26) + (b.texto.length > 26 ? '…' : '');
 }
 
 function tieneClip(b) {
   return b.tipo === 'voz' && clipsBloque.has(claveClip(b));
 }
 
+function tieneImagen(b) {
+  return b.tipo === 'imagen' && clipsBloque.has(claveImagen(b));
+}
+
+function botonFila(texto, accion) {
+  const btn = document.createElement('button');
+  btn.textContent = texto;
+  btn.onclick = accion;
+  return btn;
+}
+
 function pintarBloques() {
   const lista = $('listaBloques');
   lista.innerHTML = '';
   bloques.forEach((b, i) => {
+    const fila = document.createElement('div');
+    fila.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;align-items:center';
     const btn = document.createElement('button');
     btn.className = 'capa' + (i === bloqueIdx ? ' sel' : '');
-    btn.textContent = `${i + 1}. ${etiquetaBloque(b)}${tieneClip(b) ? ' ✓' : ''}`;
+    btn.style.flex = '1 1 180px';
+    btn.textContent = `${i + 1}. ${etiquetaBloque(b)}${tieneClip(b) || tieneImagen(b) ? ' ✓' : ''}`;
     btn.onclick = () => { if (!grabandoBloque) { bloqueIdx = i; pintarBloques(); } };
-    lista.appendChild(btn);
+    fila.appendChild(btn);
+    if (b.tipo === 'imagen') {
+      fila.appendChild(botonFila(tieneImagen(b) ? 'Cambiar imagen' : 'Añadir imagen', () => elegirImagen(i)));
+      fila.appendChild(botonFila('Copiar prompt y abrir Gemini', () => generarConGemini(i)));
+      const api = botonFila('Generar con API (próximamente)', () => {});
+      api.disabled = true;
+      fila.appendChild(api);
+    }
+    lista.appendChild(fila);
   });
 
   const b = bloques[bloqueIdx];
   $('bloqueTexto').textContent = !b ? '' : b.tipo === 'camara'
     ? 'Bloque de cámara: se graba en la próxima fase. Pasá al siguiente.'
+    : b.tipo === 'imagen' ? `Imagen: ${b.prompt}`
+    : b.tipo === 'nota' ? `Nota de producción (no se lee): ${b.texto}`
     : b.texto;
-  $('bloqueImagenes').textContent = b && b.imagenes.length
-    ? 'Imagen: ' + b.imagenes.map((i) => i.prompt).join(' · ')
+  $('bloqueImagenes').textContent = b && b.tipo === 'imagen'
+    ? (tieneImagen(b) ? 'Imagen guardada en este bloque.' : 'Falta la imagen: añadila o generala con Gemini.')
     : '';
 
   const grabable = Boolean(b) && b.tipo === 'voz';
@@ -1187,14 +1217,48 @@ function pintarBloques() {
   $('btnSiguiente').disabled = !b || grabandoBloque || bloqueIdx >= bloques.length - 1;
 }
 
+function elegirImagen(i) {
+  imagenPendienteIdx = i;
+  $('inputImagenBloque').value = '';
+  $('inputImagenBloque').click();
+}
+
+async function alElegirImagen(e) {
+  const archivo = e.target.files && e.target.files[0];
+  const b = bloques[imagenPendienteIdx];
+  if (!archivo || !b || b.tipo !== 'imagen') return;
+  const clave = claveImagen(b);
+  clipsBloque.set(clave, archivo);
+  try {
+    await guardar(clave, archivo);
+    setEstado('Imagen guardada en el bloque.');
+  } catch (err) {
+    anotar('ERROR', `guardar imagen: ${err.message}`);
+    setEstado('No pude guardar la imagen. Probá de nuevo.');
+  }
+  pintarBloques();
+}
+
+async function generarConGemini(i) {
+  const b = bloques[i];
+  if (!b || b.tipo !== 'imagen') return;
+  try {
+    await navigator.clipboard.writeText(b.prompt + PROMPT_ESTILO);
+  } catch (err) {
+    anotar('ERROR', `portapapeles: ${err.message}`);
+  }
+  window.open('https://gemini.google.com/app', '_blank', 'noopener');
+  setEstado('Prompt copiado. Generá la imagen en Gemini, descargála y volvé para tocar "Añadir imagen" en este bloque.');
+}
+
 async function prepararBloques() {
   if (grabandoBloque) return;
   bloques = parsearGuion($('guion').value);
   bloqueIdx = 0;
   clipsBloque.clear();
   for (const b of bloques) {
-    if (b.tipo !== 'voz') continue;
-    const clave = claveClip(b);
+    if (b.tipo !== 'voz' && b.tipo !== 'imagen') continue;
+    const clave = b.tipo === 'voz' ? claveClip(b) : claveImagen(b);
     const blob = await leer(clave).catch(() => null);
     if (blob) clipsBloque.set(clave, blob);
   }
@@ -1286,6 +1350,7 @@ $('btnParsear').onclick = () => prepararBloques();
 $('btnGrabarBloque').onclick = () => grabarBloque();
 $('btnEscuchar').onclick = () => escucharBloque();
 $('btnSiguiente').onclick = () => siguienteBloque();
+$('inputImagenBloque').onchange = (e) => alElegirImagen(e);
 $('btnDiag').onclick = () => {
   const d = $('diag');
   d.hidden = !d.hidden;
