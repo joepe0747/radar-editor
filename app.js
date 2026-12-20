@@ -18,7 +18,7 @@ const FORMATOS = {
 };
 
 // Tipografías de arranque (Google Fonts, cargadas en index.html). Se pueden sumar más.
-const FUENTES = ['Anton', 'Bebas Neue', 'Oswald', 'Pacifico', 'Permanent Marker', 'Special Elite'];
+const FUENTES = ['Anton', 'Bebas Neue', 'Oswald', 'Pacifico', 'Permanent Marker', 'Special Elite', 'Bangers', 'Righteous', 'Lobster', 'Oleo Script', 'Abril Fatface', 'Caveat'];
 
 const STICKER_MANO = 'img/stickers/mano-celular-sticker.png';
 const MAX_CAPAS = 10;
@@ -210,6 +210,11 @@ function medirCapa(c) {
     const w = r.dw * c.escala, h = r.dh * c.escala;
     return { w, h };
   }
+  if (c.tipo === 'video') {
+    if (!vw) return null;
+    const w = c.escala * outW;
+    return { w, h: w * vh / vw };
+  }
   if (c.tipo === 'imagen') {
     if (!c.img || !c.img.complete || !c.img.naturalWidth) return null;
     const w = c.escala * outW;
@@ -238,6 +243,9 @@ function componer() {
     if (c.tipo === 'persona') {
       if (!tieneFg) continue;
       octx.drawImage(fgCanvas, x, y, m.w, m.h);
+    } else if (c.tipo === 'video') {
+      // el video de origen, sin recorte: va debajo del sticker para simular la pantalla del celular
+      if (origen.readyState >= 2) octx.drawImage(origen, x, y, m.w, m.h);
     } else if (c.tipo === 'imagen') {
       octx.drawImage(c.img, x, y, m.w, m.h);
     } else if (c.tipo === 'texto') {
@@ -298,6 +306,7 @@ function refrescarVista() {
 // ---------- panel de capas ----------
 function etiquetaCapa(c) {
   if (c.tipo === 'persona') return 'Persona';
+  if (c.tipo === 'video') return 'Video en pantalla';
   if (c.tipo === 'imagen') return c.nombre || 'Imagen';
   return `Texto: ${(c.texto || '').slice(0, 14)}`;
 }
@@ -310,6 +319,7 @@ function nuevaCapa(tipo, datos) {
   const base = { id: idSeq++, tipo, cx: 0.5, cy: 0.5, opacidad: 1 };
   const defaults = {
     persona: { escala: 1 },
+    video: { escala: 0.6 },
     imagen: { escala: 0.4 },
     texto: { escala: 0.08, texto: 'Tu texto', fuente: FUENTES[0], color: '#ffffff' },
   };
@@ -359,7 +369,7 @@ function pintarCapas() {
   $('textoCapa').value = c.texto || '';
   $('fuenteCapa').value = c.fuente || FUENTES[0];
   $('colorCapa').value = c.color || '#ffffff';
-  const rangos = { persona: [20, 200], imagen: [5, 100], texto: [2, 20] };
+  const rangos = { persona: [20, 200], video: [5, 100], imagen: [5, 100], texto: [2, 20] };
   const [mn, mx] = rangos[c.tipo];
   $('escalaCapa').min = mn;
   $('escalaCapa').max = mx;
@@ -510,6 +520,8 @@ $('archivo').onchange = (e) => {
   detener(true);
   origen.src = URL.createObjectURL(f);
   origen.onloadedmetadata = () => prepararVideo();
+origen.onloadeddata = () => refrescarVista();
+origen.onseeked = () => refrescarVista();
   origen.load();
 };
 
@@ -535,6 +547,17 @@ $('addPersona').onclick = () => {
   if (!vw) { setEstado('Primero elegí un video.'); return; }
   if (capas.some((c) => c.tipo === 'persona')) { setEstado('La persona ya está en el cuadro.'); return; }
   asegurarPersona();
+  refrescarVista();
+};
+$('addVideo').onclick = () => {
+  if (!vw) { setEstado('Primero elegí un video.'); return; }
+  const c = nuevaCapa('video', { nombre: 'Video en pantalla' });
+  if (!c) return;
+  // el video va al fondo (debajo de la persona y del sticker) para que se vea a través de la pantalla
+  capas.splice(capas.indexOf(c), 1);
+  capas.unshift(c);
+  capaSel = 0;
+  pintarCapas();
   refrescarVista();
 };
 $('addSticker').onclick = () => {

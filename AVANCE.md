@@ -11,18 +11,26 @@ Hecho:
 - Formatos 9:16 y 16:9, encuadre recortar/encajar, zonas seguras en pantalla.
 - Motor de capas: persona, imagen/sticker y texto, hasta 10 capas, arrastre sobre la vista previa, orden, tipografías de Google Fonts.
 - Modo Simple (por defecto) y Avanzado, guardado en el navegador.
-- Caché del service worker: `radar-editor-v4`.
+- Mockup de celular: capa "Video en pantalla" (botón + Video) que va al fondo, debajo del sticker, para que el video se vea a través de la pantalla transparente.
+- 12 tipografías de Google Fonts en el selector de texto.
+- Caché del service worker: `radar-editor-v5`.
 
 Sin probar todavía en navegador real (solo se verificó la sintaxis con `node --check`):
-- Arrastre de capas y grabación con capas.
+- Arrastre de capas, capa de video y grabación con capas.
 - Modo Simple/Avanzado en pantalla chica.
 
 Pendiente:
-- Mockup de celular: video detrás de la pantalla del sticker.
+- Ajustar la posición del video dentro de la pantalla: hoy se mueve y escala a mano; falta una guía que alinee con la pantalla del sticker.
 - Más tipografías (lista `FUENTES` en `app.js` y enlace en `index.html`).
 - Características propias: verificador de estafas, modo marca, subtítulos alineados al guion.
 
+## Orden de trabajo
+
+Primero la PWA, con todas sus funciones. Después Android Studio. Android no avanza hasta que la PWA esté probada.
+
 ## Versión Android (nativa, `android/`)
+
+En pausa hasta cerrar la PWA. Lo que ya está subido: `Capas.kt` (modelo de capas, no compilado todavía).
 
 Hecho:
 - Proyecto Gradle con reproductor Media3 y botón para elegir video. El workflow `Android APK` compiló la versión de arranque (run 50631861199, success).
