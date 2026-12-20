@@ -1,3 +1,4 @@
+import { aFaststart } from './faststart.mjs';
 // Radar Editor · recorte de persona (RVM, ONNX Runtime Web) + fondo + capas + brillo/contraste/nitidez
 // + formatos de salida (9:16 y 16:9) + encuadre + zonas seguras.
 // Todo corre en el navegador. El video no se sube a ningún servidor.
@@ -762,7 +763,10 @@ $('archivo').onchange = async (e) => {
   // Copia el archivo completo: evita lecturas a demanda del selector de Android que fallan a mitad de reproducción.
   try {
     const buf = await f.arrayBuffer();
-    origen.src = URL.createObjectURL(new Blob([buf], { type: f.type || 'video/mp4' }));
+    // Si el índice del MP4 está al final, Chrome en Android no reproduce bien el audio: se mueve al inicio sin recodificar.
+    const r = aFaststart(buf);
+    anotar('INFO', `archivo: ${r.motivo}`);
+    origen.src = URL.createObjectURL(new Blob([r.buf], { type: f.type || 'video/mp4' }));
   } catch (err) {
     anotar('ERROR', 'no pude copiar el archivo en memoria: ' + err.message);
     origen.src = URL.createObjectURL(f);
