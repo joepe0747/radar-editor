@@ -1,4 +1,5 @@
-// Radar Editor · recorte de persona (RVM, ONNX Runtime Web) + fondo + brillo/contraste/nitidez.
+// Radar Editor · recorte de persona (RVM, ONNX Runtime Web) + fondo + brillo/contraste/nitidez
+// + formatos de salida (9:16 y 16:9) + encuadre + zonas seguras.
 // Todo corre en el navegador. El video no se sube a ningún servidor.
 
 const $ = (id) => document.getElementById(id);
@@ -10,12 +11,19 @@ const FONDOS = [
   { id: 'pymes-claro-vertical',       src: 'fondos/pymes-claro-vertical.jpg',       label: 'Pymes · claro (vertical)' },
 ];
 
-const PROC_LADO_MAX = 768;   // resolución del recorte (lado mayor). Más alto = mejor borde, más lento.
-const SALIDA_LADO_MAX = 1280; // resolución máxima del video exportado.
+// Formatos de salida. Los vertical sirven para Shorts, Reels, TikTok y Estados de WhatsApp.
+const FORMATOS = {
+  vertical:   { w: 1080, h: 1920 },
+  horizontal: { w: 1920, h: 1080 },
+};
+
+const PROC_LADO_MAX = 768;    // resolución del recorte (lado mayor). Más alto = mejor borde, más lento.
 
 const canvas = $('preview');
 const octx = canvas.getContext('2d', { willReadFrequently: true });
 const origen = $('origen');
+const zonaSeguraEl = $('zonaSegura');
+const marcoEl = $('marco');
 
 const bgCanvas = document.createElement('canvas');
 const pCanvas = document.createElement('canvas');   // frame del video en resolución de proceso
@@ -27,7 +35,9 @@ let session = null;
 let rec = null;               // estados recurrentes del modelo (r1i..r4i)
 let dsTensor = null;
 let bgSrc = null;
-let outW = 0, outH = 0, procW = 0, procH = 0;
+let vw = 0, vh = 0;           // tamaño del video de entrada
+let outW = 0, outH = 0;       // tamaño de salida según el formato
+let procW = 0, procH = 0;
 let seleccionado = FONDOS[0].id;
 let busy = false;
 let playing = false;
@@ -37,6 +47,8 @@ let chunks = [];
 let audioCtx = null, mediaSrc = null, mediaDest = null;
 
 function setEstado(t) { $('estado').textContent = t; }
+function formatoActual() { return FORMATOS[$('formato').value] || FORMATOS.vertical; }
+function encuadreActual() { return $('encuadre').value; }
 
 // ---------- modelo ----------
 async function asegurarModelo() {
@@ -82,7 +94,7 @@ function cargarFondo(src) {
   });
 }
 
-// Recorta el fondo al tamaño del video (cover), sin deformarlo.
+// Recorta el fondo al tamaño de salida (cover), sin deformarlo.
 function prepararFondo() {
   if (!bgSrc || !outW) return;
   bgCanvas.width = outW;
@@ -93,14 +105,35 @@ function prepararFondo() {
   c.drawImage(bgSrc, (outW - w) / 2, (outH - h) / 2, w, h);
 }
 
-// ---------- video de entrada ----------
-function prepararVideo() {
-  const vw = origen.videoWidth, vh = origen.videoHeight;
-  const k = Math.min(1, SALIDA_LADO_MAX / Math.max(vw, vh));
-  outW = Math.round((vw * k) / 2) * 2;
-  outH = Math.round((vh * k) / 2) * 2;
+// ---------- formato y encuadre ----------
+// Calcula dónde se dibuja el video dentro del cuadro de salida.
+// recortar: cubre todo el cuadro (se pierden bordes del video).
+// encajar: entra completo, y el fondo de marca llena lo que sobra.
+function rectanguloVideo() {
+  const modo = encuadreActual();
+  const escala = modo === 'recortar'
+    ? Math.max(outW / vw, outH / vh)
+    : Math.min(outW / vw, outH / vh);
+  const dw = vw * escala, dh = vh * escala;
+  return { dx: (outW - dw) / 2, dy: (outH - dh) / 2, dw, dh };
+}
+
+function aplicarFormato() {
+  const f = formatoActual();
+  outW = f.w;
+  outH = f.h;
   canvas.width = outW;
   canvas.height = outH;
+  // La guía de zonas seguras acompaña la proporción del formato elegido.
+  marcoEl.dataset.formato = $('formato').value;
+  prepararFondo();
+  refrescarVista();
+}
+
+// ---------- video de entrada ----------
+function prepararVideo() {
+  vw = origen.videoWidth;
+  vh = origen.videoHeight;
 
   const pk = PROC_LADO_MAX / Math.max(vw, vh);
   procW = Math.round((vw * pk) / 8) * 8;
@@ -108,9 +141,8 @@ function prepararVideo() {
   pCanvas.width = procW; pCanvas.height = procH;
   fgCanvas.width = procW; fgCanvas.height = procH;
 
-  prepararFondo();
   tieneFg = false;
-  refrescarVista();
+  aplicarFormato();
   $('vistaPrevia').disabled = false;
   $('grabar').disabled = false;
   setEstado(`Video listo: ${vw}×${vh}. Tocá Ver o Grabar.`);
@@ -153,11 +185,14 @@ async function procesarFrame() {
   ajustar();
 }
 
-// fondo + persona encima
+// fondo de marca + persona encima, en la posición que dicta el encuadre
 function componer() {
   octx.globalCompositeOperation = 'source-over';
   octx.drawImage(bgCanvas, 0, 0, outW, outH);
-  if (tieneFg) octx.drawImage(fgCanvas, 0, 0, outW, outH);
+  if (tieneFg && vw) {
+    const r = rectanguloVideo();
+    octx.drawImage(fgCanvas, r.dx, r.dy, r.dw, r.dh);
+  }
 }
 
 // brillo, contraste y nitidez sobre el cuadro compuesto
@@ -272,7 +307,7 @@ function detener(terminoSolo) {
 function descargar(blob) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `radar-editado-${Date.now()}.webm`;
+  a.download = `radar-editado-${$('formato').value}-${Date.now()}.webm`;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -297,6 +332,11 @@ $('fondoPropio').onchange = async (e) => {
   setEstado('Fondo propio cargado.');
 };
 
+$('formato').onchange = () => aplicarFormato();
+$('encuadre').onchange = () => refrescarVista();
+
+zonaSeguraEl.onchange = () => { marcoEl.hidden = !zonaSeguraEl.checked; };
+
 for (const [id, vId] of [['brillo', 'vBrillo'], ['contraste', 'vContraste'], ['nitidez', 'vNitidez']]) {
   $(id).oninput = (e) => { $(vId).textContent = e.target.value; refrescarVista(); };
 }
@@ -306,6 +346,8 @@ $('grabar').onclick = () => reproducir(true);
 canvas.onclick = () => { if (playing) detener(false); };
 
 // ---------- arranque ----------
+marcoEl.hidden = !zonaSeguraEl.checked;
+aplicarFormato();
 pintarFondos();
 cargarFondo(FONDOS[0].src).catch((e) => setEstado(e.message));
 

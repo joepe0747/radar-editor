@@ -5,6 +5,9 @@ PWA para editar videos en el navegador (celular o PC):
 - **Recorte de persona** con el modelo RVM (ONNX Runtime Web).
 - **Cambio de fondo**: 4 fondos incluidos o uno propio.
 - **Brillo, contraste y nitidez**.
+- **Formatos de salida:** 9:16 (Shorts, Reels, TikTok, Estados de WhatsApp) y 16:9 (YouTube).
+- **Encuadre:** recortar (llena el cuadro) o encajar (se ve completo, con fondo de marca alrededor).
+- **Zonas seguras:** guía en pantalla para que el texto no quede tapado por la interfaz de cada red. No se exporta.
 - **Exportación** a WebM, en tiempo real (dura lo mismo que el video).
 
 Todo corre en tu dispositivo: el video no se sube a ningún servidor.

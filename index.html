@@ -33,6 +33,19 @@
     #estado { min-height: 20px; color: #ffd27a; font-size: 14px; margin-top: 8px; }
     progress { width: 100%; height: 10px; margin-top: 6px; }
     input[type=file] { color: #cfd8e6; }
+    select { width: 100%; padding: 8px; border-radius: 8px; background: #0b1220; color: #e8edf5; border: 1px solid #1d2a40; font-size: 15px; }
+    .escenario { position: relative; }
+    #marco { position: absolute; inset: 0; pointer-events: none; }
+    #marco[hidden] { display: none; }
+    #marco .banda { position: absolute; left: 0; right: 0; background: rgba(255, 60, 60, .28); }
+    #marco .area { position: absolute; border: 2px dashed #ffe600; }
+    #marco[data-formato="vertical"] .arriba { top: 0; height: 12%; }
+    #marco[data-formato="vertical"] .abajo { bottom: 0; height: 22%; }
+    #marco[data-formato="vertical"] .area { top: 12%; bottom: 22%; left: 6%; right: 6%; }
+    #marco[data-formato="horizontal"] .arriba { top: 0; height: 6%; }
+    #marco[data-formato="horizontal"] .abajo { bottom: 0; height: 8%; }
+    #marco[data-formato="horizontal"] .area { top: 6%; bottom: 8%; left: 4%; right: 4%; }
+    .check { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 14px; }
   </style>
 </head>
 <body>
@@ -40,7 +53,14 @@
   <main>
     <section class="card">
       <h2>Vista previa</h2>
-      <canvas id="preview" width="1280" height="720"></canvas>
+      <div class="escenario">
+        <canvas id="preview" width="1080" height="1920"></canvas>
+        <div id="marco" data-formato="vertical" hidden>
+          <div class="banda arriba"></div>
+          <div class="banda abajo"></div>
+          <div class="area"></div>
+        </div>
+      </div>
       <video id="origen" playsinline muted hidden></video>
       <div id="estado">Elegí un video para empezar.</div>
       <progress id="prog" value="0" max="1" hidden></progress>
@@ -56,7 +76,20 @@
       <label class="muted">O subí tu propio fondo:</label>
       <input id="fondoPropio" type="file" accept="image/*">
 
-      <h2 style="margin-top:16px">3 · Ajustes</h2>
+      <h2 style="margin-top:16px">3 · Formato</h2>
+      <label>Formato de salida</label>
+      <select id="formato">
+        <option value="vertical" selected>9:16 · Shorts, Reels, TikTok, Estados</option>
+        <option value="horizontal">16:9 · YouTube</option>
+      </select>
+      <label>Encuadre</label>
+      <select id="encuadre">
+        <option value="recortar" selected>Recortar (llena el cuadro)</option>
+        <option value="encajar">Encajar (se ve completo, fondo de marca alrededor)</option>
+      </select>
+      <label class="check"><input id="zonaSegura" type="checkbox" checked> Mostrar zonas seguras (solo en pantalla, no se exporta)</label>
+
+      <h2 style="margin-top:16px">4 · Ajustes</h2>
       <label>Brillo <span class="val" id="vBrillo">0</span></label>
       <input id="brillo" type="range" min="-50" max="50" value="0">
       <label>Contraste <span class="val" id="vContraste">0</span></label>
@@ -64,7 +97,7 @@
       <label>Nitidez <span class="val" id="vNitidez">0</span></label>
       <input id="nitidez" type="range" min="0" max="100" value="0">
 
-      <h2 style="margin-top:16px">4 · Exportar</h2>
+      <h2 style="margin-top:16px">5 · Exportar</h2>
       <div class="row">
         <button id="vistaPrevia" disabled>Ver</button>
         <button id="grabar" class="primary" disabled>Grabar y descargar</button>
