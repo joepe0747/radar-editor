@@ -1,0 +1,14 @@
+{
+  "name": "Radar Editor",
+  "short_name": "Radar Editor",
+  "description": "Recorte de persona, cambio de fondo, brillo, contraste y nitidez de videos. Todo en tu navegador.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b1220",
+  "theme_color": "#0b1220",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
