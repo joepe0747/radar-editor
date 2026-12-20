@@ -648,6 +648,7 @@ aplicarModo(modoGuardado);
 
 // ---------- diseño de la pantalla: clásica, tarjetas o pestañas ----------
 const VISTAS = ['clasica', 'tarjetas', 'pestanas'];
+const NOMBRES_VISTA = { clasica: 'Clásica', tarjetas: 'Tarjetas', pestanas: 'Pestañas' };
 let panelActivo = 'video';
 
 function mostrarPanel(nombre) {
@@ -661,6 +662,7 @@ function aplicarVista(vista) {
   VISTAS.forEach((x) => document.body.classList.remove('vista-' + x));
   document.body.classList.add('vista-' + v);
   $('vistaSel').value = v;
+  $('cambiarVista').textContent = `Vista: ${NOMBRES_VISTA[v]} ↻`;
   mostrarPanel(panelActivo);
   try { localStorage.setItem('radar-editor-vista', v); } catch (e) { /* sin almacenamiento */ }
 }
@@ -669,6 +671,11 @@ document.querySelectorAll('#pestanas button').forEach((b) => {
   b.onclick = () => mostrarPanel(b.dataset.panel);
 });
 $('vistaSel').onchange = (e) => aplicarVista(e.target.value);
+// botón flotante: pasa a la siguiente vista (Clásica → Tarjetas → Pestañas → Clásica)
+$('cambiarVista').onclick = () => {
+  const actual = VISTAS.findIndex((v) => document.body.classList.contains('vista-' + v));
+  aplicarVista(VISTAS[(actual + 1) % VISTAS.length]);
+};
 
 let vistaGuardada = 'clasica';
 try { vistaGuardada = localStorage.getItem('radar-editor-vista') || 'clasica'; } catch (e) { /* sin almacenamiento */ }

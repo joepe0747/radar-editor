@@ -62,6 +62,11 @@
     .vista select { width: auto; }
     body.simple .avanzado { display: none !important; }
 
+    /* botón flotante para cambiar de diseño: semitransparente, siempre a mano */
+    .flotante { position: fixed; right: 12px; bottom: 12px; z-index: 20; background: rgba(30, 58, 102, .55); color: #fff; border: 1px solid rgba(143, 179, 255, .55); border-radius: 999px; padding: 8px 14px; font-size: 13px; opacity: .8; backdrop-filter: blur(4px); box-shadow: 0 2px 10px rgba(0, 0, 0, .35); }
+    .flotante:active { opacity: 1; }
+    body.vista-pestanas .flotante { bottom: calc(50vh + 8px); }
+
     /* ---- vista: clásica (todas las secciones dentro de una sola tarjeta) ---- */
     body.vista-clasica .controles { background: #121c2e; border: 1px solid #1d2a40; border-radius: 14px; padding: 14px; }
     body.vista-clasica .controles > .panel { background: none; border: 0; border-radius: 0; padding: 0 0 14px; margin-bottom: 14px; border-bottom: 1px solid #1d2a40; }
@@ -212,6 +217,7 @@
       </section>
     </div>
   </main>
+  <button id="cambiarVista" class="flotante" title="Cambiar diseño de pantalla">Vista: Clásica ↻</button>
   <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort.min.js"></script>
   <script src="app.js" type="module"></script>
 </body>
