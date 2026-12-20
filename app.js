@@ -1,4 +1,5 @@
 import { aFaststart } from './faststart.mjs';
+import { guardar, leer, borrar, borrarTodo, pedirPersistencia } from './persistencia.mjs';
 // Radar Editor · recorte de persona (RVM, ONNX Runtime Web) + fondo + capas + brillo/contraste/nitidez
 // + formatos de salida (9:16 y 16:9) + encuadre + zonas seguras.
 // Todo corre en el navegador. El video no se sube a ningún servidor.
@@ -154,6 +155,7 @@ function pintarFondos() {
     b.appendChild(im);
     b.onclick = async () => {
       seleccionado = f.id;
+      fondoPropioActivo = false;
       await cargarFondo(f.src);
       pintarFondos();
       refrescarVista();
@@ -208,6 +210,133 @@ function aplicarFormato() {
   refrescarVista();
 }
 
+// ---------- guardado del proyecto (IndexedDB) ----------
+let restaurando = false;
+let restauracion = null;        // datos guardados, esperando a que el video esté listo
+let guardadoTimer = null;
+let nombreVideo = '';
+let fondoPropioActivo = false;
+
+function guardarProyectoSoon() {
+  if (restaurando || !vw) return;
+  clearTimeout(guardadoTimer);
+  guardadoTimer = setTimeout(guardarProyecto, 600);
+}
+
+async function guardarProyecto() {
+  if (restaurando || !vw) return;
+  const proyecto = {
+    formato: $('formato').value,
+    encuadre: $('encuadre').value,
+    fondo: seleccionado,
+    fondoPropio: fondoPropioActivo,
+    luz: $('mejorarLuz').checked,
+    brillo: $('brillo').value,
+    contraste: $('contraste').value,
+    nitidez: $('nitidez').value,
+    capaSel,
+    capas: capas.map((c) => ({
+      tipo: c.tipo, cx: c.cx, cy: c.cy, opacidad: c.opacidad, escala: c.escala,
+      texto: c.texto, fuente: c.fuente, color: c.color, nombre: c.nombre,
+      claveImg: c.claveImg,
+    })),
+  };
+  try { await guardar('proyecto', proyecto); } catch (e) { anotar('ERROR', 'guardar proyecto: ' + e.message); }
+}
+
+async function guardarCuadrosProcesados(lista) {
+  try {
+    await guardar('cuadros', {
+      procW, procH, luz: $('mejorarLuz').checked, nombre: nombreVideo, fps: FPS_PROC, blobs: lista,
+    });
+    anotar('INFO', `procesamiento guardado (${lista.length} cuadros)`);
+  } catch (e) {
+    anotar('ERROR', 'guardar procesamiento: ' + e.message);
+  }
+}
+
+// Vuelve a poner en su lugar los controles, las capas y el fondo guardados.
+async function aplicarRestauracion({ proyecto, cuadros }) {
+  try {
+    if (proyecto) {
+      $('formato').value = proyecto.formato || $('formato').value;
+      $('encuadre').value = proyecto.encuadre || $('encuadre').value;
+      $('mejorarLuz').checked = proyecto.luz !== false;
+      $('brillo').value = proyecto.brillo ?? 0;
+      $('contraste').value = proyecto.contraste ?? 0;
+      $('nitidez').value = proyecto.nitidez ?? 0;
+      aplicarFormato();
+
+      capas = [];
+      for (const d of proyecto.capas || []) {
+        const { tipo, claveImg, ...datos } = d;
+        const c = nuevaCapa(tipo, datos);
+        if (!c) break;
+        if (tipo === 'imagen' && claveImg) {
+          const img = await leer(claveImg).catch(() => undefined);
+          if (img) { c.claveImg = claveImg; cargarImagenCapa(c, URL.createObjectURL(img.blob)); }
+        }
+      }
+      capaSel = proyecto.capaSel ?? -1;
+      pintarCapas();
+
+      if (proyecto.fondoPropio) {
+        const f = await leer('fondo').catch(() => undefined);
+        if (f) { fondoPropioActivo = true; await cargarFondo(URL.createObjectURL(f.blob)); }
+      } else {
+        const f = FONDOS.find((x) => x.id === proyecto.fondo);
+        if (f) { seleccionado = f.id; await cargarFondo(f.src); }
+      }
+      pintarFondos();
+    }
+
+    if (cuadros && cuadros.procW === procW && cuadros.procH === procH &&
+        cuadros.luz === $('mejorarLuz').checked && cuadros.nombre === nombreVideo && cuadros.fps === FPS_PROC) {
+      cuadrosFg = cuadros.blobs;
+      setEstado('Video y proyecto restaurados. El procesamiento guardado está listo: tocá Ver.');
+    } else {
+      setEstado('Video y proyecto restaurados. Tocá Ver para procesar el video.');
+    }
+    refrescarVista();
+    actualizarBarra();
+  } catch (err) {
+    anotar('ERROR', 'restaurar: ' + err.message);
+    setEstado('No pude restaurar el proyecto guardado.');
+  } finally {
+    restaurando = false;
+  }
+}
+
+// Al abrir la app: si hay un video guardado, lo vuelve a cargar con su proyecto.
+async function restaurarTodo() {
+  await cargarFondo(FONDOS[0].src).catch(() => {});
+  const video = await leer('video').catch(() => undefined);
+  if (!video) return;
+  restaurando = true;
+  nombreVideo = video.nombre;
+  restauracion = {
+    proyecto: await leer('proyecto').catch(() => undefined),
+    cuadros: await leer('cuadros').catch(() => undefined),
+  };
+  // los controles tienen que estar listos antes de que se cargue el video
+  if (restauracion.proyecto) {
+    $('formato').value = restauracion.proyecto.formato || $('formato').value;
+    $('encuadre').value = restauracion.proyecto.encuadre || $('encuadre').value;
+  }
+  setEstado('Restaurando tu último video…');
+  engancharVideo();
+  origen.src = URL.createObjectURL(new Blob([video.buf], { type: video.tipo || 'video/mp4' }));
+  origen.load();
+}
+
+function engancharVideo() {
+  origen.onloadedmetadata = () => prepararVideo();
+  origen.onloadeddata = () => { analizarLuz(); refrescarVista(); actualizarBarra(); };
+  origen.onseeked = () => { refrescarVista(); actualizarBarra(); };
+  origen.ontimeupdate = () => { if (!playing) actualizarBarra(); };
+  origen.onpause = () => actualizarBarra();
+}
+
 // ---------- video de entrada ----------
 function prepararVideo() {
   invalidarProceso();
@@ -226,6 +355,13 @@ function prepararVideo() {
   $('vistaPrevia').disabled = false;
   $('grabar').disabled = false;
   setEstado(`Video listo: ${vw}×${vh}. Tocá Ver o Grabar.`);
+  if (restauracion) {
+    const r = restauracion;
+    restauracion = null;
+    aplicarRestauracion(r);
+  } else {
+    restaurando = false;
+  }
 }
 
 // ---------- luz de la persona ----------
@@ -383,6 +519,7 @@ async function procesarVideo() {
       return false;
     }
     cuadrosFg = lista;
+    guardarCuadrosProcesados(lista);
     origen.currentTime = 0;
     setEstado('Video procesado.');
     return true;
@@ -519,6 +656,7 @@ function refrescarVista() {
   if (!outW || !bgCanvas.width) return;
   componer();
   ajustar();
+  guardarProyectoSoon();
 }
 
 // ---------- panel de capas ----------
@@ -759,6 +897,9 @@ $('archivo').onchange = async (e) => {
   if (!f) return;
   detener(true);
   invalidarProceso();
+  restaurando = false;
+  restauracion = null;
+  nombreVideo = f.name;
   setEstado('Cargando el video en memoria…');
   // Copia el archivo completo: evita lecturas a demanda del selector de Android que fallan a mitad de reproducción.
   try {
@@ -767,22 +908,23 @@ $('archivo').onchange = async (e) => {
     const r = aFaststart(buf);
     anotar('INFO', `archivo: ${r.motivo}`);
     origen.src = URL.createObjectURL(new Blob([r.buf], { type: f.type || 'video/mp4' }));
+    guardar('video', { nombre: f.name, tipo: f.type || 'video/mp4', buf: r.buf })
+      .catch((err) => anotar('ERROR', 'guardar video: ' + err.message));
+    borrar('cuadros').catch(() => {});
   } catch (err) {
     anotar('ERROR', 'no pude copiar el archivo en memoria: ' + err.message);
     origen.src = URL.createObjectURL(f);
   }
   luzAnalizada = false;
-  origen.onloadedmetadata = () => prepararVideo();
-origen.onloadeddata = () => { analizarLuz(); refrescarVista(); actualizarBarra(); };
-origen.onseeked = () => { refrescarVista(); actualizarBarra(); };
-origen.ontimeupdate = () => { if (!playing) actualizarBarra(); };
-origen.onpause = () => actualizarBarra();
+  engancharVideo();
   origen.load();
 };
 
 $('fondoPropio').onchange = async (e) => {
   const f = e.target.files[0];
   if (!f) return;
+  fondoPropioActivo = true;
+  guardar('fondo', { blob: f }).catch((err) => anotar('ERROR', 'guardar fondo: ' + err.message));
   await cargarFondo(URL.createObjectURL(f));
   refrescarVista();
   setEstado('Fondo propio cargado.');
@@ -827,7 +969,11 @@ $('imagenArchivo').onchange = (e) => {
   const f = e.target.files[0];
   if (!f) return;
   const c = nuevaCapa('imagen', { nombre: f.name.slice(0, 16) });
-  if (c) cargarImagenCapa(c, URL.createObjectURL(f));
+  if (c) {
+    c.claveImg = 'img:' + c.id;
+    guardar(c.claveImg, { blob: f }).catch((err) => anotar('ERROR', 'guardar imagen: ' + err.message));
+    cargarImagenCapa(c, URL.createObjectURL(f));
+  }
   e.target.value = '';
 };
 $('addTexto').onclick = () => {
@@ -872,7 +1018,8 @@ $('subirCapa').onclick = () => intercambiar(capaSel, capaSel + 1);
 $('bajarCapa').onclick = () => intercambiar(capaSel, capaSel - 1);
 $('borrarCapa').onclick = () => {
   if (capaSel < 0) return;
-  capas.splice(capaSel, 1);
+  const [borrada] = capas.splice(capaSel, 1);
+  if (borrada && borrada.claveImg) borrar(borrada.claveImg).catch(() => {});
   capaSel = Math.min(capaSel, capas.length - 1);
   pintarCapas();
   refrescarVista();
@@ -909,7 +1056,7 @@ $('seek').oninput = (e) => {
   $('tiempo').textContent = `${formatoTiempo(origen.currentTime)} / ${formatoTiempo(origen.duration)}`;
 };
 $('seek').onchange = () => { seekArrastrando = false; refrescarVista(); };
-$('mejorarLuz').onchange = () => { invalidarProceso(); setEstado('Cambiaste la luz: al tocar Ver se vuelve a procesar el video.'); refrescarVista(); };
+$('mejorarLuz').onchange = () => { invalidarProceso(); borrar('cuadros').catch(() => {}); setEstado('Cambiaste la luz: al tocar Ver se vuelve a procesar el video.'); refrescarVista(); };
 
 canvas.onclick = () => {
   if (ignorarClick) { ignorarClick = false; return; }
@@ -978,7 +1125,13 @@ FUENTES.forEach((f) => {
 aplicarFormato();
 pintarFondos();
 pintarCapas();
-cargarFondo(FONDOS[0].src).catch((e) => setEstado(e.message));
+pedirPersistencia();
+restaurarTodo().catch((e) => anotar('ERROR', 'restaurar: ' + e.message));
+$('descartar').onclick = async () => {
+  if (!confirm('¿Borrar el video, el procesamiento y el proyecto guardados?')) return;
+  await borrarTodo();
+  location.reload();
+};
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
