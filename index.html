@@ -55,6 +55,12 @@
     #marco[data-formato="horizontal"] .abajo { bottom: 0; height: 8%; }
     #marco[data-formato="horizontal"] .area { top: 6%; bottom: 8%; left: 4%; right: 4%; }
     .check { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 14px; }
+    .playGrande { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 78px; height: 78px; border-radius: 50%; background: rgba(0, 0, 0, .5); border: 2px solid rgba(255, 255, 255, .75); color: #fff; font-size: 30px; padding: 0; display: flex; align-items: center; justify-content: center; }
+    .playGrande[hidden], .barraVideo[hidden] { display: none; }
+    .barraVideo { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; gap: 8px; align-items: center; background: rgba(0, 0, 0, .5); border-radius: 10px; padding: 6px 8px; }
+    .barraVideo button { padding: 6px 10px; font-size: 16px; }
+    .barraVideo input[type=range] { flex: 1; min-width: 0; }
+    .barraVideo span { font-size: 12px; color: #fff; white-space: nowrap; }
     .capas { display: grid; gap: 6px; margin-bottom: 10px; }
     .capa { background: #0b1220; border: 1px solid #1d2a40; text-align: left; font-size: 14px; padding: 9px 10px; }
     .capa.sel { border-color: #ff7a00; }
@@ -125,6 +131,12 @@
       <h2>Vista previa</h2>
       <div class="escenario">
         <canvas id="preview" width="1080" height="1920"></canvas>
+        <button id="btnPlay" class="playGrande" hidden aria-label="Reproducir">▶</button>
+        <div id="barra" class="barraVideo" hidden>
+          <button id="btnPlayBarra" aria-label="Reproducir o pausar">▶</button>
+          <input id="seek" type="range" min="0" max="1" step="0.001" value="0" aria-label="Posición del video">
+          <span id="tiempo">0:00 / 0:00</span>
+        </div>
         <div id="marco" data-formato="vertical" hidden>
           <div class="banda arriba"></div>
           <div class="banda abajo"></div>
@@ -149,6 +161,7 @@
       <section class="card panel activo" data-panel="video">
         <h2>1 · Video</h2>
         <input id="archivo" type="file" accept="video/*">
+        <label class="check"><input id="mejorarLuz" type="checkbox" checked> Mejorar la luz de la persona si el video es oscuro</label>
         <p class="muted">Se procesa en tu navegador. El video no sale de tu celular ni de tu PC.</p>
       </section>
 

@@ -50,6 +50,11 @@ let tieneFg = false;
 let recorder = null;
 let chunks = [];
 let audioCtx = null, mediaSrc = null, mediaDest = null;
+let luzIntensidad = 0;        // 0 = sin mejora; se calcula al cargar el video según qué tan oscuro esté
+let luzAnalizada = false;
+const muestraLuz = document.createElement('canvas');
+muestraLuz.width = 64; muestraLuz.height = 36;
+const mLuzCtx = muestraLuz.getContext('2d', { willReadFrequently: true });
 
 // ---------- capas ----------
 // Orden: capas[0] es la de más abajo; la última es la de arriba.
@@ -165,6 +170,50 @@ function prepararVideo() {
   setEstado(`Video listo: ${vw}×${vh}. Tocá Ver o Grabar.`);
 }
 
+// ---------- luz de la persona ----------
+// Tabla de corrección: levanta las sombras (gamma < 1). Con intensidad 0 es identidad.
+function tablaLuz(intensidad) {
+  const gamma = 1 - 0.35 * intensidad;
+  const t = new Uint8ClampedArray(256);
+  for (let v = 0; v < 256; v++) t[v] = 255 * Math.pow(v / 255, gamma);
+  return t;
+}
+
+// Mide el brillo promedio del primer cuadro: si el video es oscuro, la intensidad sube.
+function analizarLuz() {
+  if (luzAnalizada || !origen.videoWidth || origen.readyState < 2) return;
+  mLuzCtx.drawImage(origen, 0, 0, 64, 36);
+  const d = mLuzCtx.getImageData(0, 0, 64, 36).data;
+  let suma = 0;
+  for (let i = 0; i < d.length; i += 4) suma += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+  const media = suma / (64 * 36) / 255;
+  luzIntensidad = Math.min(1, Math.max(0.2, (0.55 - media) * 2.2));
+  luzAnalizada = true;
+}
+
+// ---------- barra y botón de reproducción ----------
+function formatoTiempo(seg) {
+  if (!isFinite(seg)) return '0:00';
+  const m = Math.floor(seg / 60), s = Math.floor(seg % 60);
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function actualizarBarra() {
+  const hayVideo = !!origen.src && vw > 0;
+  $('barra').hidden = !hayVideo;
+  $('btnPlay').hidden = !hayVideo || playing;
+  $('btnPlayBarra').textContent = playing ? '❚❚' : '▶';
+  const dur = origen.duration || 0;
+  if (dur && !seekArrastrando) $('seek').value = origen.currentTime / dur;
+  $('tiempo').textContent = `${formatoTiempo(origen.currentTime)} / ${formatoTiempo(dur)}`;
+}
+let seekArrastrando = false;
+
+function alternarReproduccion() {
+  if (playing) detener(false);
+  else reproducir(false);
+}
+
 // ---------- un cuadro ----------
 async function procesarFrame() {
   pCtx.drawImage(origen, 0, 0, procW, procH);
@@ -189,14 +238,26 @@ async function procesarFrame() {
   const pha = out.pha.data;
   const fd = fgCtx.createImageData(procW, procH);
   const f = fd.data;
+  const luzI = $('mejorarLuz').checked ? luzIntensidad : 0;
+  const lut = tablaLuz(luzI);
   for (let i = 0; i < n; i++) {
     const p = i * 4;
-    f[p] = fgr[i] * 255;
-    f[p + 1] = fgr[n + i] * 255;
-    f[p + 2] = fgr[2 * n + i] * 255;
+    f[p] = lut[(fgr[i] * 255) | 0];
+    f[p + 1] = lut[(fgr[n + i] * 255) | 0];
+    f[p + 2] = lut[(fgr[2 * n + i] * 255) | 0];
     f[p + 3] = pha[i] * 255;
   }
   fgCtx.putImageData(fd, 0, 0);
+  if (luzI > 0) {
+    // luz cálida de relleno sobre la cara; solo donde hay persona (source-atop)
+    fgCtx.globalCompositeOperation = 'source-atop';
+    const g = fgCtx.createRadialGradient(procW * 0.5, procH * 0.36, 0, procW * 0.5, procH * 0.36, procW * 0.6);
+    g.addColorStop(0, `rgba(255, 226, 190, ${0.32 * luzI})`);
+    g.addColorStop(1, 'rgba(255, 226, 190, 0)');
+    fgCtx.fillStyle = g;
+    fgCtx.fillRect(0, 0, procW, procH);
+    fgCtx.globalCompositeOperation = 'source-over';
+  }
   tieneFg = true;
   componer();
   ajustar();
@@ -483,10 +544,7 @@ function alCuadro() {
       .catch((err) => { console.error(err); setEstado('Error: ' + err.message); playing = false; })
       .finally(() => { busy = false; });
   }
-  if (origen.duration) {
-    $('prog').hidden = false;
-    $('prog').value = origen.currentTime / origen.duration;
-  }
+  actualizarBarra();
   if (origen.requestVideoFrameCallback) origen.requestVideoFrameCallback(alCuadro);
   else requestAnimationFrame(alCuadro);
 }
@@ -499,7 +557,7 @@ function detener(terminoSolo) {
     recorder.stop();
   }
   recorder = null;
-  $('prog').hidden = true;
+  actualizarBarra();
   if (!terminoSolo) setEstado('Parado.');
 }
 
@@ -519,9 +577,12 @@ $('archivo').onchange = (e) => {
   if (!f) return;
   detener(true);
   origen.src = URL.createObjectURL(f);
+  luzAnalizada = false;
   origen.onloadedmetadata = () => prepararVideo();
-origen.onloadeddata = () => refrescarVista();
-origen.onseeked = () => refrescarVista();
+origen.onloadeddata = () => { analizarLuz(); refrescarVista(); actualizarBarra(); };
+origen.onseeked = () => { refrescarVista(); actualizarBarra(); };
+origen.ontimeupdate = () => { if (!playing) actualizarBarra(); };
+origen.onpause = () => actualizarBarra();
   origen.load();
 };
 
@@ -625,6 +686,17 @@ $('borrarCapa').onclick = () => {
 
 $('vistaPrevia').onclick = () => reproducir(false);
 $('grabar').onclick = () => reproducir(true);
+$('btnPlay').onclick = () => alternarReproduccion();
+$('btnPlayBarra').onclick = () => alternarReproduccion();
+$('seek').onpointerdown = () => { seekArrastrando = true; };
+$('seek').oninput = (e) => {
+  if (!origen.duration) return;
+  origen.currentTime = (+e.target.value) * origen.duration;
+  $('tiempo').textContent = `${formatoTiempo(origen.currentTime)} / ${formatoTiempo(origen.duration)}`;
+};
+$('seek').onchange = () => { seekArrastrando = false; refrescarVista(); };
+$('mejorarLuz').onchange = () => refrescarVista();
+
 canvas.onclick = () => {
   if (ignorarClick) { ignorarClick = false; return; }
   if (playing) detener(false);
