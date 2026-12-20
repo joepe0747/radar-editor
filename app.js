@@ -1121,6 +1121,7 @@ async function grabarVoz() {
   };
 
   $('teleTexto').textContent = $('guion').value;
+  $('teleTexto').style.top = '100%';
   $('teleTexto').style.transform = 'translateY(0)';
   $('teleOverlay').hidden = false;
   recVoz.start(500);
@@ -1151,6 +1152,9 @@ let grabandoBloque = false;
 let recBloque = null, chunksBloque = [], streamBloque = null;
 let urlAudioBloque = null;
 const clipsBloque = new Map();   // clave -> Blob
+const recortesBloque = new Map(); // clave de voz -> { inicio, fin, duracion } en segundos (silencios recortados)
+const posicionesImagen = new Map(); // clave de imagen -> { presentacion, posicion, momento, duracion }
+const palabrasDe = (t) => t.split(/\s+/).filter(Boolean).length;
 
 // Estilo que Radar agrega a todo prompt de imagen (mismo texto que usa la pantalla Crear).
 const PROMPT_ESTILO = ' Formato vertical 9:16. Sin texto, letras, números ni logos dentro de la imagen; sin personas reales ni marcas reales.';
@@ -1210,6 +1214,18 @@ function pintarBloques() {
     ? (tieneImagen(b) ? 'Imagen guardada en este bloque.' : 'Falta la imagen: añadila o generala con Gemini.')
     : '';
 
+  const panel = $('panelImagen');
+  panel.hidden = !(b && b.tipo === 'imagen');
+  if (b && b.tipo === 'imagen') {
+    const p = posicionDe(b);
+    $('imgPresentacion').value = p.presentacion;
+    $('imgPosicion').value = p.posicion;
+    $('imgMomento').value = p.momento;
+    $('imgDuracion').value = p.duracion;
+    const padre = vozPadreDe(bloqueIdx);
+    $('imgMomento').max = padre ? Math.max(0, palabrasDe(padre.texto) - 1) : 0;
+  }
+
   const grabable = Boolean(b) && b.tipo === 'voz';
   $('btnGrabarBloque').disabled = !grabable;
   $('btnGrabarBloque').textContent = grabandoBloque ? 'Parar bloque' : (tieneClip(b) ? 'Regrabar bloque' : 'Grabar bloque');
@@ -1261,6 +1277,13 @@ async function prepararBloques() {
     const clave = b.tipo === 'voz' ? claveClip(b) : claveImagen(b);
     const blob = await leer(clave).catch(() => null);
     if (blob) clipsBloque.set(clave, blob);
+    if (b.tipo === 'voz') {
+      const rec = await leer('rec:' + clave).catch(() => null);
+      if (rec) recortesBloque.set(clave, rec);
+    } else {
+      const pos = await leer('pos:' + clave).catch(() => null);
+      if (pos) posicionesImagen.set(clave, pos);
+    }
   }
   pintarBloques();
   const grabados = bloques.filter(tieneClip).length;
@@ -1301,9 +1324,19 @@ async function grabarBloque() {
     mic.getTracks().forEach((t) => t.stop());
     const blob = new Blob(chunksBloque, { type: mime.split(';')[0] });
     clipsBloque.set(clave, blob);
+    const recorte = await medirRecorte(blob);
+    if (recorte) {
+      recortesBloque.set(clave, recorte);
+      guardar('rec:' + clave, recorte).catch(() => {});
+    }
     try {
       await guardar(clave, blob);
-      setEstado(`Bloque ${bloqueIdx + 1} grabado y guardado.`);
+      const esperada = duracionEsperada;
+      const real = recorte ? recorte.fin - recorte.inicio : 0;
+      const aviso = recorte && esperada && Math.abs(real - esperada) / esperada > 0.15
+        ? ` Tu lectura dura ${real.toFixed(1)} s y el bloque espera ${esperada.toFixed(1)} s. Podés regrabar.`
+        : '';
+      setEstado(`Bloque ${bloqueIdx + 1} grabado y guardado.${aviso}`);
     } catch (err) {
       anotar('ERROR', `guardar bloque: ${err.message}`);
       setEstado('No pude guardar el audio del bloque. Probá de nuevo.');
@@ -1311,18 +1344,112 @@ async function grabarBloque() {
     pintarBloques();
   };
 
-  $('teleTexto').textContent = b.texto;
-  $('teleTexto').style.transform = 'translateY(0)';
+  prepararKaraoke(b);
   $('teleOverlay').hidden = false;
   recBloque.start(500);
   grabandoBloque = true;
-  setEstado(`Grabando bloque ${bloqueIdx + 1}… tocá "Parar bloque" al terminar.`);
+  inicioGrabacion = performance.now();
+  dibujarBloque();
   pintarBloques();
+}
+
+// ---------- resaltado tipo karaoke al leer un bloque ----------
+let rafBloque = 0;
+let palabrasBloque = [];
+let duracionEsperada = 0;
+let inicioGrabacion = 0;
+
+function segundos(t) {
+  const [m, s] = t.split(':').map(Number);
+  return m * 60 + s;
+}
+
+function prepararKaraoke(b) {
+  const t = $('teleTexto');
+  t.innerHTML = '';
+  t.style.top = '12%';
+  t.style.transform = 'none';
+  palabrasBloque = b.texto.split(/\s+/).filter(Boolean);
+  for (const p of palabrasBloque) {
+    const s = document.createElement('span');
+    s.textContent = p + ' ';
+    s.style.color = '#fff';
+    t.appendChild(s);
+  }
+  // Si el guion trae tiempo, se usa; si no, a unas 2,5 palabras por segundo.
+  duracionEsperada = b.inicio && b.fin
+    ? segundos(b.fin) - segundos(b.inicio)
+    : palabrasBloque.length / 2.5;
+}
+
+function actualizarKaraoke(seg) {
+  const spans = $('teleTexto').children;
+  if (!palabrasBloque.length || !duracionEsperada) return;
+  const actual = Math.min(palabrasBloque.length - 1, Math.floor((seg / duracionEsperada) * palabrasBloque.length));
+  for (let i = 0; i < spans.length; i++) {
+    spans[i].style.color = i <= actual ? '#ff3b30' : '#fff';
+    spans[i].style.fontWeight = i === actual ? '700' : '400';
+  }
+}
+
+function dibujarBloque() {
+  if (!grabandoBloque) return;
+  const seg = (performance.now() - inicioGrabacion) / 1000;
+  actualizarKaraoke(seg);
+  setEstado(`Grabando bloque ${bloqueIdx + 1}: ${seg.toFixed(1)} s de ${duracionEsperada.toFixed(1)} s esperados.`);
+  rafBloque = requestAnimationFrame(dibujarBloque);
+}
+
+// Detecta el silencio al principio y al final del audio. No recodifica: guarda los tiempos y se usan al reproducir.
+async function medirRecorte(blob) {
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  try {
+    const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
+    const datos = buf.getChannelData(0);
+    const umbral = 0.02;
+    let i0 = 0, i1 = datos.length - 1;
+    while (i0 < i1 && Math.abs(datos[i0]) < umbral) i0++;
+    while (i1 > i0 && Math.abs(datos[i1]) < umbral) i1--;
+    const margen = 0.1;
+    return {
+      inicio: Math.max(0, i0 / buf.sampleRate - margen),
+      fin: Math.min(buf.duration, i1 / buf.sampleRate + margen),
+      duracion: buf.duration,
+    };
+  } catch (err) {
+    anotar('ERROR', `recorte: ${err.message}`);
+    return null;
+  } finally {
+    ctx.close();
+  }
+}
+
+// ---------- posición de cada imagen dentro de su bloque de voz ----------
+const POSICION_DEFAULT = { presentacion: 'celular', posicion: 'centro', momento: 0, duracion: 2.5 };
+
+function posicionDe(b) {
+  return posicionesImagen.get(claveImagen(b)) || { ...POSICION_DEFAULT };
+}
+
+function cambiarPosicion(cambios) {
+  const b = bloques[bloqueIdx];
+  if (!b || b.tipo !== 'imagen') return;
+  const clave = claveImagen(b);
+  const nueva = Object.assign(posicionDe(b), cambios);
+  posicionesImagen.set(clave, nueva);
+  guardar('pos:' + clave, nueva).catch(() => {});
+}
+
+// La voz a la que pertenece la imagen: el bloque de voz anterior más cercano.
+function vozPadreDe(i) {
+  for (let k = i - 1; k >= 0; k--) if (bloques[k].tipo === 'voz') return bloques[k];
+  return null;
 }
 
 function pararBloque() {
   if (!grabandoBloque) return;
   grabandoBloque = false;
+  cancelAnimationFrame(rafBloque);
   $('teleOverlay').hidden = true;
   if (recBloque && recBloque.state !== 'inactive') recBloque.stop();
   pintarBloques();
@@ -1336,13 +1463,18 @@ function siguienteBloque() {
 
 function escucharBloque() {
   const b = bloques[bloqueIdx];
-  const blob = b && clipsBloque.get(claveClip(b));
+  const clave = b && claveClip(b);
+  const blob = clave && clipsBloque.get(clave);
   if (!blob) return;
   if (urlAudioBloque) URL.revokeObjectURL(urlAudioBloque);
   urlAudioBloque = URL.createObjectURL(blob);
+  const r = recortesBloque.get(clave);
   const a = $('audioBloque');
   a.hidden = false;
   a.src = urlAudioBloque;
+  // reproduce solo la parte recortada, sin los silencios de los costados
+  a.onloadedmetadata = () => { if (r) a.currentTime = r.inicio; };
+  a.ontimeupdate = () => { if (r && a.currentTime >= r.fin) a.pause(); };
   a.play().catch(() => setEstado('Tocá el reproductor para escuchar el bloque.'));
 }
 
@@ -1351,6 +1483,10 @@ $('btnGrabarBloque').onclick = () => grabarBloque();
 $('btnEscuchar').onclick = () => escucharBloque();
 $('btnSiguiente').onclick = () => siguienteBloque();
 $('inputImagenBloque').onchange = (e) => alElegirImagen(e);
+$('imgPresentacion').onchange = (e) => cambiarPosicion({ presentacion: e.target.value });
+$('imgPosicion').onchange = (e) => cambiarPosicion({ posicion: e.target.value });
+$('imgMomento').onchange = (e) => cambiarPosicion({ momento: Math.max(0, Number(e.target.value) || 0) });
+$('imgDuracion').onchange = (e) => cambiarPosicion({ duracion: Number(e.target.value) || 2.5 });
 $('btnDiag').onclick = () => {
   const d = $('diag');
   d.hidden = !d.hidden;
