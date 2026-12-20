@@ -652,11 +652,19 @@ function descargar(blob) {
 }
 
 // ---------- eventos ----------
-$('archivo').onchange = (e) => {
+$('archivo').onchange = async (e) => {
   const f = e.target.files[0];
   if (!f) return;
   detener(true);
-  origen.src = URL.createObjectURL(f);
+  setEstado('Cargando el video en memoria…');
+  // Copia el archivo completo: evita lecturas a demanda del selector de Android que fallan a mitad de reproducción.
+  try {
+    const buf = await f.arrayBuffer();
+    origen.src = URL.createObjectURL(new Blob([buf], { type: f.type || 'video/mp4' }));
+  } catch (err) {
+    anotar('ERROR', 'no pude copiar el archivo en memoria: ' + err.message);
+    origen.src = URL.createObjectURL(f);
+  }
   luzAnalizada = false;
   origen.onloadedmetadata = () => prepararVideo();
 origen.onloadeddata = () => { analizarLuz(); refrescarVista(); actualizarBarra(); };
