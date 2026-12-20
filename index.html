@@ -37,7 +37,13 @@
     progress { width: 100%; height: 10px; margin-top: 6px; }
     input[type=file] { color: #cfd8e6; }
     select { width: 100%; padding: 8px; border-radius: 8px; background: #0b1220; color: #e8edf5; border: 1px solid #1d2a40; font-size: 15px; }
-    .escenario { position: relative; }
+    .escenario { position: relative; width: fit-content; margin: 0 auto; }
+    /* la vista previa ocupa casi todo el alto disponible; el ancho sale de la proporción del formato */
+    #preview { height: calc(100vh - 170px); height: calc(100dvh - 170px); width: auto; max-width: 100%; min-height: 240px; }
+    @media (max-width: 819px) {
+      main { padding: 8px; gap: 10px; }
+      .card { padding: 10px; }
+    }
     #marco { position: absolute; inset: 0; pointer-events: none; }
     #marco[hidden] { display: none; }
     #marco .banda { position: absolute; left: 0; right: 0; background: rgba(255, 60, 60, .28); }
@@ -72,7 +78,7 @@
       transition: transform .05s, box-shadow .05s, opacity .2s;
     }
     .flotante:active, .flotante:focus-visible { opacity: 1; transform: translateY(3px); box-shadow: 0 0 14px rgba(0, 229, 255, .8), inset 0 0 10px rgba(0, 229, 255, .35), 0 1px 0 #0a3a48; }
-    body.vista-pestanas .flotante { bottom: calc(50vh + 8px); }
+    body.vista-pestanas .flotante { bottom: calc(46vh + 8px); }
 
     /* ---- vista: clásica (todas las secciones dentro de una sola tarjeta) ---- */
     body.vista-clasica .controles { background: #121c2e; border: 1px solid #1d2a40; border-radius: 14px; padding: 14px; }
@@ -90,8 +96,9 @@
     body.vista-pestanas #pestanas button { flex: 0 0 auto; padding: 8px 12px; font-size: 14px; background: #0b1220; border: 1px solid #1d2a40; }
     body.vista-pestanas #pestanas button.sel { border-color: #ff7a00; color: #ff7a00; }
     body.vista-pestanas #pestanas button.avanzado { display: none; }
-    body.vista-pestanas main { padding-bottom: 52vh; }
-    body.vista-pestanas .controles { position: fixed; left: 0; right: 0; bottom: 0; max-height: 50vh; overflow-y: auto; background: #121c2e; border: 1px solid #1d2a40; border-radius: 18px 18px 0 0; padding: 12px 16px 16px; z-index: 5; }
+    body.vista-pestanas main { padding-bottom: 50vh; }
+    body.vista-pestanas #preview { height: calc(100vh - 230px); height: calc(100dvh - 230px); }
+    body.vista-pestanas .controles { position: fixed; left: 0; right: 0; bottom: 0; max-height: 46vh; overflow-y: auto; background: #121c2e; border: 1px solid #1d2a40; border-radius: 18px 18px 0 0; padding: 12px 16px 16px; z-index: 5; }
     body.vista-pestanas .panel { display: none; background: none; border: 0; padding: 0; }
     body.vista-pestanas .panel.activo { display: block; }
     body.vista-pestanas .controles h2 { display: none; }
