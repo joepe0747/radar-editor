@@ -4,6 +4,21 @@
 
 const $ = (id) => document.getElementById(id);
 
+// ---------- registro de errores y diagnóstico (se ve dentro de la app, sin consola) ----------
+const registro = [];
+function anotar(tipo, texto) {
+  registro.push(`${new Date().toLocaleTimeString()} ${tipo}: ${texto}`);
+  if (registro.length > 200) registro.shift();
+  const d = document.getElementById('diag');
+  if (d && !d.hidden) actualizarDiagnostico();
+}
+const _consoleError = console.error.bind(console);
+const _consoleWarn = console.warn.bind(console);
+console.error = (...a) => { anotar('ERROR', a.map(String).join(' ')); _consoleError(...a); };
+console.warn = (...a) => { anotar('AVISO', a.map(String).join(' ')); _consoleWarn(...a); };
+window.addEventListener('error', (e) => anotar('ERROR', `${e.message} (${e.filename || ''}:${e.lineno || ''})`));
+window.addEventListener('unhandledrejection', (e) => anotar('ERROR', 'promesa: ' + ((e.reason && e.reason.message) || e.reason)));
+
 const FONDOS = [
   { id: 'defensas-oscuro-horizontal', src: 'fondos/defensas-oscuro-horizontal.jpg', label: 'Defensas · oscuro (horizontal)' },
   { id: 'defensas-oscuro-vertical',   src: 'fondos/defensas-oscuro-vertical.jpg',   label: 'Defensas · oscuro (vertical)' },
@@ -68,7 +83,34 @@ let idSeq = 1;
 let arrastre = null;          // { offX, offY, moved } mientras se mueve una capa
 let ignorarClick = false;
 
-function setEstado(t) { $('estado').textContent = t; }
+function setEstado(t) { $('estado').textContent = t; anotar('ESTADO', t); }
+
+function estadoDiagnostico() {
+  const info = {
+    navegador: navigator.userAgent.slice(0, 140),
+    motorRecorte: motorUsado,
+    webgpu: !!navigator.gpu,
+    video: origen.src ? {
+      readyState: origen.readyState,
+      muted: origen.muted,
+      volume: origen.volume,
+      paused: origen.paused,
+      tiempo: origen.currentTime.toFixed(2),
+      error: origen.error ? `${origen.error.code} ${origen.error.message || ''}` : null,
+      codecH264: origen.canPlayType('video/mp4; codecs="avc1.42E01E, mp4a.40.2"') || 'no',
+    } : 'sin video',
+    audioContext: audioCtx ? audioCtx.state : 'no creado',
+    grabacionMime: (typeof MediaRecorder !== 'undefined') ? elegirMime() : 'sin MediaRecorder',
+    capas: capas.length,
+  };
+  return JSON.stringify(info, null, 2);
+}
+
+function actualizarDiagnostico() {
+  const d = document.getElementById('diag');
+  if (!d) return;
+  d.textContent = estadoDiagnostico() + '\n\n--- registro ---\n' + registro.join('\n');
+}
 function formatoActual() { return FORMATOS[$('formato').value] || FORMATOS.vertical; }
 function encuadreActual() { return $('encuadre').value; }
 
@@ -520,6 +562,7 @@ async function reproducir(grabar) {
     mediaSrc.connect(mediaDest);
   }
   if (audioCtx.state === 'suspended') await audioCtx.resume();
+  anotar('INFO', `audioContext: ${audioCtx.state}`);
   mediaSrc.connect(audioCtx.destination);
 
   origen.currentTime = 0;
@@ -712,6 +755,22 @@ $('borrarCapa').onclick = () => {
 
 $('vistaPrevia').onclick = () => reproducir(false);
 $('grabar').onclick = () => reproducir(true);
+$('btnDiag').onclick = () => {
+  const d = $('diag');
+  d.hidden = !d.hidden;
+  if (!d.hidden) actualizarDiagnostico();
+};
+$('btnCopiarDiag').onclick = async () => {
+  actualizarDiagnostico();
+  try {
+    await navigator.clipboard.writeText($('diag').textContent);
+    setEstado('Diagnóstico copiado. Pegalo en el chat.');
+  } catch (e) {
+    $('diag').hidden = false;
+    setEstado('No pude copiar. Seleccioná el texto del diagnóstico a mano.');
+  }
+};
+origen.addEventListener('error', () => anotar('ERROR', `video: ${origen.error ? origen.error.code + ' ' + (origen.error.message || '') : 'desconocido'}`));
 $('btnPlay').onclick = () => alternarReproduccion();
 $('btnPlayBarra').onclick = () => alternarReproduccion();
 $('seek').onpointerdown = () => { seekArrastrando = true; };

@@ -61,6 +61,8 @@
     .barraVideo button { padding: 6px 10px; font-size: 16px; }
     .barraVideo input[type=range] { flex: 1; min-width: 0; }
     .barraVideo span { font-size: 12px; color: #fff; white-space: nowrap; }
+    .diag { white-space: pre-wrap; word-break: break-word; font-size: 11px; line-height: 1.35; background: #0b1220; border: 1px solid #1d2a40; border-radius: 8px; padding: 8px; max-height: 40vh; overflow: auto; margin-top: 10px; }
+    .diag[hidden] { display: none; }
     .capas { display: grid; gap: 6px; margin-bottom: 10px; }
     .capa { background: #0b1220; border: 1px solid #1d2a40; text-align: left; font-size: 14px; padding: 9px 10px; }
     .capa.sel { border-color: #ff7a00; }
@@ -241,6 +243,11 @@
           <button id="grabar" class="primary" disabled>Grabar y descargar</button>
         </div>
         <p class="muted">La grabación corre en tiempo real: dura lo mismo que el video. Dejá la pantalla encendida y no cambies de app.</p>
+        <div class="row" style="margin-top:10px">
+          <button id="btnDiag">Diagnóstico</button>
+          <button id="btnCopiarDiag">Copiar</button>
+        </div>
+        <pre id="diag" class="diag" hidden></pre>
       </section>
     </div>
   </main>
