@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Radar · Prototipo técnico de video</title>
+<style>
+  body { margin: 0; font-family: system-ui, sans-serif; background: #0c1120; color: #e6ebf5; padding: 16px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 20px 0 8px; color: #9ec2ff; }
+  p.nota { color: #aab4c8; font-size: 13px; line-height: 1.4; }
+  button, input[type=file] { font-size: 15px; padding: 10px 14px; border-radius: 8px; border: 0; margin: 4px 4px 4px 0; }
+  button { background: #2b6cff; color: #fff; }
+  button:disabled { background: #33405c; color: #8a95ab; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  td, th { border-bottom: 1px solid #22304d; padding: 6px 4px; text-align: left; vertical-align: top; }
+  th { color: #9ec2ff; width: 38%; font-weight: 600; }
+  .etiqueta { display: inline-block; padding: 3px 8px; border-radius: 6px; font-weight: 700; font-size: 12px; }
+  .ORIGINAL { background: #1f6b3a; } .SIN_PERDIDA { background: #2c5f8f; } .RECOMPRIMIDO { background: #8a4b12; }
+  pre { background: #070b15; padding: 10px; border-radius: 8px; font-size: 11px; white-space: pre-wrap; max-height: 260px; overflow: auto; }
+  video { width: 100%; max-height: 240px; background: #000; border-radius: 8px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<h1>Prototipo técnico de video</h1>
+<p class="nota">Paso 1: identificar el archivo. Paso 2: medir el dispositivo. Paso 3: exportar una prueba. Todo corre en tu celular; el video no sale de él.</p>
+
+<h2>1 · Archivo</h2>
+<input type="file" id="archivo" accept="video/*">
+<div id="identidad"></div>
+<video id="visor" controls playsinline muted hidden></video>
+
+<h2>2 · Capacidad del dispositivo</h2>
+<button id="btnMedir" disabled>Medir codificador</button>
+<div id="dispositivo"></div>
+
+<h2>3 · Exportación de prueba (10 segundos)</h2>
+<p class="nota">Esta prueba <b>recodifica</b> el video a H.264 y muestra cuántos cuadros logró procesar en tiempo real. Todavía no copia el flujo original ni incluye audio.</p>
+<button id="btnExportar" disabled>Exportar prueba</button>
+<div id="exportacion"></div>
+
+<h2>Registro</h2>
+<pre id="log"></pre>
+
+<script type="module">
+import { analizarMp4, clasificarSalida } from './probe.mjs';
+import { Muxer, ArrayBufferTarget } from 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/build/mp4-muxer.mjs';
+
+const $ = (id) => document.getElementById(id);
+const log = (t) => { $('log').textContent += `${new Date().toLocaleTimeString()} ${t}\n`; };
+const visor = $('visor');
+let archivoBuf = null, info = null;
+
+const ETIQUETAS = {
+  ORIGINAL: 'Flujo original',
+  SIN_PERDIDA: 'Sin pérdida de video',
+  RECOMPRIMIDO: 'Recomprimido (con pérdida)',
+};
+const etiqueta = (nivel) => `<span class="etiqueta ${nivel}">${ETIQUETAS[nivel]}</span>`;
+const filas = (obj) => Object.entries(obj).map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('');
+
+// Paso 1: identificar
+$('archivo').onchange = async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  log(`Archivo: ${f.name} · ${(f.size / 1e6).toFixed(1)} MB · tipo ${f.type || 'desconocido'}`);
+  archivoBuf = await f.arrayBuffer();
+  info = analizarMp4(archivoBuf);
+  visor.src = URL.createObjectURL(new Blob([archivoBuf], { type: f.type || 'video/mp4' }));
+  visor.hidden = false;
+
+  const v = info.pistas?.find((p) => p.tipo === 'vide');
+  const a = info.pistas?.find((p) => p.tipo === 'soun');
+  const soporte = v?.codecWeb ? visor.canPlayType(`video/mp4; codecs="${v.codecWeb}${a?.codecWeb ? ', ' + a.codecWeb : ''}"`) || 'no' : 'no evaluado';
+  const clase = clasificarSalida(info);
+
+  $('identidad').innerHTML = `<table>${filas({
+    'Contenedor': `${info.contenedor} (marca ${info.marca || '?'})`,
+    'Duración': info.duracion ? `${info.duracion.toFixed(2)} s` : '?',
+    'Bitrate total': info.bitrateMbps ? `${info.bitrateMbps} Mbps` : '?',
+    'Video': v ? `${v.nombreCodec} · ${v.ancho}×${v.alto} · ${v.fps} fps` : 'no hay',
+    'Audio': a ? `${a.nombreCodec} · ${a.canales} canal(es) · ${a.frecuencia} Hz` : 'no hay',
+    'Índice (moov) al inicio': info.indiceAlInicio ? 'sí' : 'no: al final del archivo',
+    'Reproducción en este navegador': soporte,
+    'Qué pasaría al exportar a MP4': `${etiqueta(clase.nivel)}<br><span class="nota">${clase.texto}</span>`,
+  })}</table>`;
+  $('btnExportar').disabled = !v || !v.codecWeb && v.nombreCodec !== 'H.265 (HEVC)';
+  $('btnMedir').disabled = false;
+  log(`Identificado: ${v ? v.nombreCodec : 'sin video'} ${v ? v.ancho + '×' + v.alto : ''}`);
+};
+
+// Paso 2: capacidad del dispositivo
+const ap = (n) => (n ? 'sí' : 'no');
+$('btnMedir').onclick = async () => {
+  const d = {
+    'Navegador': navigator.userAgent.match(/Chrome\/[\d.]+/)?.[0] || navigator.userAgent,
+    'Núcleos de CPU (hardwareConcurrency)': navigator.hardwareConcurrency || '?',
+    'Memoria declarada': navigator.deviceMemory ? `${navigator.deviceMemory} GB` : 'no informa',
+    'Aislamiento para hilos (crossOriginIsolated)': ap(self.crossOriginIsolated),
+    'WebCodecs (decodificar y codificar)': ap(typeof VideoEncoder !== 'undefined' && typeof VideoDecoder !== 'undefined'),
+    'WebGPU': ap(navigator.gpu),
+    'Grabación MP4 (MediaRecorder)': ap(typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported('video/mp4')),
+  };
+  $('dispositivo').innerHTML = `<table>${filas(d)}</table><div id="tabla"></div>`;
+  if (typeof VideoEncoder === 'undefined') return;
+  const filasEnc = {};
+  for (const hw of ['prefer-hardware', 'prefer-software']) {
+    filasEnc[`Codificar 720p H.264 (${hw})`] = await medirEncoder(1280, 720, hw);
+  }
+  $('tabla').innerHTML = `<table>${filas(filasEnc)}</table>`;
+  log('Medición de codificador lista');
+};
+
+async function medirEncoder(w, h, hw) {
+  const sup = await VideoEncoder.isConfigSupported({ codec: 'avc1.640028', width: w, height: h, bitrate: 3e6, framerate: 30, hardwareAcceleration: hw, latencyMode: 'realtime' });
+  if (!sup.supported) return 'no soportado';
+  let salidas = 0;
+  const enc = new VideoEncoder({ output: () => salidas++, error: (e) => log('ERROR codificador: ' + e.message) });
+  enc.configure(sup.config);
+  const c = new OffscreenCanvas(w, h), cx = c.getContext('2d');
+  const N = 90, t0 = performance.now();
+  for (let i = 0; i < N; i++) {
+    cx.fillStyle = `hsl(${i * 4}, 70%, 50%)`; cx.fillRect(0, 0, w, h);
+    const f = new VideoFrame(c, { timestamp: i * 33333 });
+    enc.encode(f, { keyFrame: i % 30 === 0 });
+    f.close();
+  }
+  await enc.flush(); enc.close();
+  const seg = (performance.now() - t0) / 1000;
+  return `${(N / seg).toFixed(1)} cuadros/s (${(N / 30 / seg).toFixed(2)}× tiempo real)`;
+}
+
+// Paso 3: exportación de prueba recodificada
+const par = (n) => n - (n % 2);
+$('btnExportar').onclick = async () => {
+  $('btnExportar').disabled = true;
+  const out = $('exportacion');
+  try {
+    if (typeof VideoEncoder === 'undefined') throw new Error('este navegador no tiene WebCodecs');
+    const w = par(visor.videoWidth), h = par(visor.videoHeight);
+    const seg = Math.min(10, visor.duration);
+    const cfg = { codec: 'avc1.640028', width: w, height: h, bitrate: Math.min(12e6, w * h * 30 * 0.12), framerate: 30, latencyMode: 'realtime', hardwareAcceleration: 'prefer-hardware' };
+    const sup = await VideoEncoder.isConfigSupported(cfg);
+    if (!sup.supported) throw new Error('H.264 no soportado para ' + w + '×' + h);
+
+    const muxer = new Muxer({ target: new ArrayBufferTarget(), video: { codec: 'avc', width: w, height: h }, fastStart: 'in-memory' });
+    let enviados = 0, descartados = 0;
+    const enc = new VideoEncoder({
+      output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+      error: (e) => log('ERROR codificador: ' + e.message),
+    });
+    enc.configure(sup.config);
+
+    visor.muted = true;
+    visor.currentTime = 0;
+    await new Promise((r) => visor.addEventListener('seeked', r, { once: true }));
+    const t0 = performance.now();
+    await new Promise((resolver) => {
+      const paso = (ahora, md) => {
+        if (visor.currentTime >= seg || visor.ended) return resolver();
+        if (enc.encodeQueueSize > 4) descartados++;       // no puede seguir: se descarta el cuadro
+        else {
+          const f = new VideoFrame(visor, { timestamp: Math.round(md.mediaTime * 1e6) });
+          enc.encode(f, { keyFrame: enviados % 60 === 0 });
+          f.close();
+          enviados++;
+        }
+        visor.requestVideoFrameCallback(paso);
+      };
+      visor.requestVideoFrameCallback(paso);
+      visor.play();
+    });
+    visor.pause();
+    await enc.flush(); enc.close(); muxer.finalize();
+    const ms = performance.now() - t0;
+
+    const blob = new Blob([muxer.target.buffer], { type: 'video/mp4' });
+    const url = URL.createObjectURL(blob);
+    const real = (seg * 1000) / ms;
+    out.innerHTML = `<table>${filas({
+      'Resultado': `${etiqueta('RECOMPRIMIDO')}<br><span class="nota">Se recodificó a H.264; hay pérdida. Sin audio en esta prueba.</span>`,
+      'Cuadros codificados': enviados,
+      'Cuadros descartados por falta de velocidad': descartados,
+      'Velocidad frente al tiempo real': `${real.toFixed(2)}× ${real >= 1 ? '(alcanza)' : '(no alcanza)'}`,
+      'Tamaño de salida': `${(blob.size / 1e6).toFixed(2)} MB`,
+    })}</table><p><a href="${url}" download="prueba-recomprimida.mp4" style="color:#9ec2ff">Descargar prueba</a></p>`;
+    log(`Exportación lista: ${enviados} cuadros, ${descartados} descartados, ${real.toFixed(2)}× tiempo real`);
+  } catch (err) {
+    out.innerHTML = `<p class="nota">No se pudo exportar: ${err.message}</p>`;
+    log('ERROR exportación: ' + err.message);
+  } finally {
+    $('btnExportar').disabled = false;
+  }
+};
+
+window.addEventListener('error', (e) => log('ERROR: ' + e.message));
+</script>
+</body>
+</html>
