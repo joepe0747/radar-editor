@@ -1071,7 +1071,28 @@ $('borrarCapa').onclick = () => {
 };
 
 $('vistaPrevia').onclick = () => { if (procesando) cancelarProc = true; else reproducir(false); };
-$('grabar').onclick = () => reproducir(true);
+$('grabar').onclick = () => (bloques.length ? finalizarBloques() : reproducir(true));
+
+// Lo que falta para exportar: voz sin grabar, imagen sin añadir, cámara todavía no disponible.
+function faltantes() {
+  const f = [];
+  bloques.forEach((b, i) => {
+    if (b.tipo === 'voz' && !tieneClip(b)) f.push(`bloque ${i + 1}: falta grabar la voz`);
+    if (b.tipo === 'imagen' && !tieneImagen(b)) f.push(`bloque ${i + 1}: falta añadir la imagen`);
+    if (b.tipo === 'camara') f.push(`bloque ${i + 1}: la cámara todavía no se graba`);
+  });
+  return f;
+}
+
+function finalizarBloques() {
+  const f = faltantes();
+  if (f.length) {
+    setEstado('Falta para exportar: ' + f.join('; ') + '.');
+    return;
+  }
+  // El armado del video por bloques todavía no está hecho: es el paso siguiente.
+  setEstado('Todos los bloques están listos. El armado del video por bloques es el próximo paso.');
+}
 
 // ---------- modo voz: teleprompter con audio, sin video ----------
 // Graba el fondo + capas (pegatinas, texto, imágenes) con el micrófono como audio.
@@ -1226,6 +1247,8 @@ function pintarBloques() {
     $('imgMomento').max = padre ? Math.max(0, palabrasDe(padre.texto) - 1) : 0;
   }
 
+  $('grabar').disabled = bloques.length === 0 || faltantes().length > 0;
+
   const grabable = Boolean(b) && b.tipo === 'voz';
   $('btnGrabarBloque').disabled = !grabable;
   $('btnGrabarBloque').textContent = grabandoBloque ? 'Parar bloque' : (tieneClip(b) ? 'Regrabar bloque' : 'Grabar bloque');
@@ -1346,6 +1369,9 @@ async function grabarBloque() {
 
   prepararKaraoke(b);
   $('teleOverlay').hidden = false;
+  $('btnPararOverlay').hidden = false;
+  // sube la vista previa para leer el bloque sin tener que buscarla
+  canvas.scrollIntoView({ behavior: 'smooth', block: 'center' });
   recBloque.start(500);
   grabandoBloque = true;
   inicioGrabacion = performance.now();
@@ -1451,6 +1477,7 @@ function pararBloque() {
   grabandoBloque = false;
   cancelAnimationFrame(rafBloque);
   $('teleOverlay').hidden = true;
+  $('btnPararOverlay').hidden = true;
   if (recBloque && recBloque.state !== 'inactive') recBloque.stop();
   pintarBloques();
 }
@@ -1480,6 +1507,7 @@ function escucharBloque() {
 
 $('btnParsear').onclick = () => prepararBloques();
 $('btnGrabarBloque').onclick = () => grabarBloque();
+$('btnPararOverlay').onclick = () => grabarBloque();
 $('btnEscuchar').onclick = () => escucharBloque();
 $('btnSiguiente').onclick = () => siguienteBloque();
 $('inputImagenBloque').onchange = (e) => alElegirImagen(e);

@@ -55,6 +55,13 @@ No esperes a que te pase.
   assert.equal(b[3].sugerida, true);
 }
 
+// 2b. Un prompt de imagen que dice "vertical 9:16" no se toma como título
+{
+  const b = parsearGuion('Hola a todos.\n\nUn escudo sobre un celular. Formato vertical 9:16. Sin texto.');
+  assert.equal(b[0].tipo, 'voz');
+  assert.equal(b[1].tipo, 'voz');
+}
+
 // 3. Sección con nombre sin tiempos
 {
   const b = parsearGuion('CIERRE / CTA: Compartilo con tu familia.');

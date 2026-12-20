@@ -46,7 +46,7 @@ export function parsearGuion(texto) {
   const bloques = [];
   let enProduccion = false;
 
-  for (const p of parrafos) {
+  for (const [indice, p] of parrafos.entries()) {
     const cam = p.match(MARCA_CAMARA);
     if (cam) {
       bloques.push(nuevoBloque('camara', { recorte: Boolean(cam[1]) }));
@@ -60,7 +60,8 @@ export function parsearGuion(texto) {
       continue;
     }
 
-    if (TITULO_NOTA.test(p.split('\n')[0]) || p.startsWith('#')) {
+    // Solo el primer párrafo puede ser título: un prompt de imagen también dice "vertical 9:16".
+    if ((indice === 0 && TITULO_NOTA.test(p.split('\n')[0])) || p.startsWith('#')) {
       bloques.push(nuevoBloque('nota', { texto: p }));
       continue;
     }
