@@ -1,4 +1,4 @@
-// Radar Editor · recorte de persona (RVM, ONNX Runtime Web) + fondo + brillo/contraste/nitidez
+// Radar Editor · recorte de persona (RVM, ONNX Runtime Web) + fondo + capas + brillo/contraste/nitidez
 // + formatos de salida (9:16 y 16:9) + encuadre + zonas seguras.
 // Todo corre en el navegador. El video no se sube a ningún servidor.
 
@@ -17,6 +17,11 @@ const FORMATOS = {
   horizontal: { w: 1920, h: 1080 },
 };
 
+// Tipografías de arranque (Google Fonts, cargadas en index.html). Se pueden sumar más.
+const FUENTES = ['Anton', 'Bebas Neue', 'Oswald', 'Pacifico', 'Permanent Marker', 'Special Elite'];
+
+const STICKER_MANO = 'img/stickers/mano-celular-sticker.png';
+const MAX_CAPAS = 10;
 const PROC_LADO_MAX = 768;    // resolución del recorte (lado mayor). Más alto = mejor borde, más lento.
 
 const canvas = $('preview');
@@ -45,6 +50,17 @@ let tieneFg = false;
 let recorder = null;
 let chunks = [];
 let audioCtx = null, mediaSrc = null, mediaDest = null;
+
+// ---------- capas ----------
+// Orden: capas[0] es la de más abajo; la última es la de arriba.
+// Posición (cx, cy) en fracción del cuadro de salida, centro de la capa.
+// escala: para persona, multiplicador del tamaño de encuadre; para imagen, ancho en fracción del cuadro;
+// para texto, tamaño de letra en fracción del ancho del cuadro.
+let capas = [];
+let capaSel = -1;
+let idSeq = 1;
+let arrastre = null;          // { offX, offY, moved } mientras se mueve una capa
+let ignorarClick = false;
 
 function setEstado(t) { $('estado').textContent = t; }
 function formatoActual() { return FORMATOS[$('formato').value] || FORMATOS.vertical; }
@@ -142,6 +158,7 @@ function prepararVideo() {
   fgCanvas.width = procW; fgCanvas.height = procH;
 
   tieneFg = false;
+  asegurarPersona();
   aplicarFormato();
   $('vistaPrevia').disabled = false;
   $('grabar').disabled = false;
@@ -185,14 +202,58 @@ async function procesarFrame() {
   ajustar();
 }
 
-// fondo de marca + persona encima, en la posición que dicta el encuadre
+// Tamaño y caja de cada capa en el cuadro de salida (para dibujar y para tocar).
+function medirCapa(c) {
+  if (c.tipo === 'persona') {
+    if (!vw) return null;
+    const r = rectanguloVideo();
+    const w = r.dw * c.escala, h = r.dh * c.escala;
+    return { w, h };
+  }
+  if (c.tipo === 'imagen') {
+    if (!c.img || !c.img.complete || !c.img.naturalWidth) return null;
+    const w = c.escala * outW;
+    return { w, h: w * c.img.naturalHeight / c.img.naturalWidth };
+  }
+  if (c.tipo === 'texto') {
+    const px = c.escala * outW;
+    octx.font = `bold ${px}px "${c.fuente}", sans-serif`;
+    const w = octx.measureText(c.texto || ' ').width;
+    return { w, h: px * 1.2 };
+  }
+  return null;
+}
+
+// fondo de marca + capas en orden (de abajo hacia arriba)
 function componer() {
   octx.globalCompositeOperation = 'source-over';
+  octx.globalAlpha = 1;
   octx.drawImage(bgCanvas, 0, 0, outW, outH);
-  if (tieneFg && vw) {
-    const r = rectanguloVideo();
-    octx.drawImage(fgCanvas, r.dx, r.dy, r.dw, r.dh);
+  for (const c of capas) {
+    const m = medirCapa(c);
+    if (!m) continue;
+    const x = c.cx * outW - m.w / 2;
+    const y = c.cy * outH - m.h / 2;
+    octx.globalAlpha = c.opacidad;
+    if (c.tipo === 'persona') {
+      if (!tieneFg) continue;
+      octx.drawImage(fgCanvas, x, y, m.w, m.h);
+    } else if (c.tipo === 'imagen') {
+      octx.drawImage(c.img, x, y, m.w, m.h);
+    } else if (c.tipo === 'texto') {
+      const px = c.escala * outW;
+      octx.font = `bold ${px}px "${c.fuente}", sans-serif`;
+      octx.textAlign = 'center';
+      octx.textBaseline = 'middle';
+      octx.lineJoin = 'round';
+      octx.lineWidth = Math.max(2, px * 0.08);
+      octx.strokeStyle = '#000';
+      octx.strokeText(c.texto, c.cx * outW, c.cy * outH);
+      octx.fillStyle = c.color;
+      octx.fillText(c.texto, c.cx * outW, c.cy * outH);
+    }
   }
+  octx.globalAlpha = 1;
 }
 
 // brillo, contraste y nitidez sobre el cuadro compuesto
@@ -234,23 +295,134 @@ function refrescarVista() {
   ajustar();
 }
 
-// ---------- bucle en tiempo real ----------
-function alCuadro() {
-  if (!playing) return;
-  if (!busy) {
-    busy = true;
-    procesarFrame()
-      .catch((err) => { console.error(err); setEstado('Error: ' + err.message); playing = false; })
-      .finally(() => { busy = false; });
-  }
-  if (origen.duration) {
-    $('prog').hidden = false;
-    $('prog').value = origen.currentTime / origen.duration;
-  }
-  if (origen.requestVideoFrameCallback) origen.requestVideoFrameCallback(alCuadro);
-  else requestAnimationFrame(alCuadro);
+// ---------- panel de capas ----------
+function etiquetaCapa(c) {
+  if (c.tipo === 'persona') return 'Persona';
+  if (c.tipo === 'imagen') return c.nombre || 'Imagen';
+  return `Texto: ${(c.texto || '').slice(0, 14)}`;
 }
 
+function nuevaCapa(tipo, datos) {
+  if (capas.length >= MAX_CAPAS) {
+    setEstado(`Llegaste al máximo de ${MAX_CAPAS} capas.`);
+    return null;
+  }
+  const base = { id: idSeq++, tipo, cx: 0.5, cy: 0.5, opacidad: 1 };
+  const defaults = {
+    persona: { escala: 1 },
+    imagen: { escala: 0.4 },
+    texto: { escala: 0.08, texto: 'Tu texto', fuente: FUENTES[0], color: '#ffffff' },
+  };
+  const c = Object.assign(base, defaults[tipo], datos || {});
+  capas.push(c);
+  capaSel = capas.length - 1;
+  pintarCapas();
+  refrescarVista();
+  return c;
+}
+
+function asegurarPersona() {
+  if (capas.some((c) => c.tipo === 'persona')) return;
+  nuevaCapa('persona');
+  // la persona va al fondo: se mueve de la última posición a la primera
+  const p = capas.pop();
+  capas.unshift(p);
+  capaSel = 0;
+  pintarCapas();
+}
+
+function cargarImagenCapa(c, src) {
+  const im = new Image();
+  im.onload = () => refrescarVista();
+  im.onerror = () => setEstado('No pude cargar esa imagen.');
+  im.src = src;
+  c.img = im;
+}
+
+function pintarCapas() {
+  const lista = $('listaCapas');
+  lista.innerHTML = '';
+  capas.forEach((c, i) => {
+    const b = document.createElement('button');
+    b.className = 'capa' + (i === capaSel ? ' sel' : '');
+    b.textContent = etiquetaCapa(c);
+    b.onclick = () => { capaSel = i; pintarCapas(); };
+    lista.appendChild(b);
+  });
+  $('nCapas').textContent = `${capas.length}/${MAX_CAPAS}`;
+
+  const c = capas[capaSel];
+  $('editorCapa').hidden = !c;
+  if (!c) return;
+  $('bloqueTexto').hidden = c.tipo !== 'texto';
+  $('bloqueFuente').hidden = c.tipo !== 'texto';
+  $('textoCapa').value = c.texto || '';
+  $('fuenteCapa').value = c.fuente || FUENTES[0];
+  $('colorCapa').value = c.color || '#ffffff';
+  const rangos = { persona: [20, 200], imagen: [5, 100], texto: [2, 20] };
+  const [mn, mx] = rangos[c.tipo];
+  $('escalaCapa').min = mn;
+  $('escalaCapa').max = mx;
+  $('escalaCapa').value = Math.round(c.escala * 100);
+  $('opacidadCapa').value = Math.round(c.opacidad * 100);
+}
+
+function capaActual() { return capas[capaSel] || null; }
+
+function intercambiar(i, j) {
+  if (j < 0 || j >= capas.length) return;
+  [capas[i], capas[j]] = [capas[j], capas[i]];
+  capaSel = j;
+  pintarCapas();
+  refrescarVista();
+}
+
+// ---------- arrastre sobre la vista previa ----------
+function puntoEnCuadro(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: (e.clientX - r.left) * outW / r.width, y: (e.clientY - r.top) * outH / r.height };
+}
+
+function capaEn(x, y) {
+  for (let i = capas.length - 1; i >= 0; i--) {
+    const c = capas[i];
+    const m = medirCapa(c);
+    if (!m) continue;
+    const cx = c.cx * outW, cy = c.cy * outH;
+    if (Math.abs(x - cx) <= m.w / 2 && Math.abs(y - cy) <= m.h / 2) return i;
+  }
+  return -1;
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  if (playing || !outW) return;
+  const p = puntoEnCuadro(e);
+  const i = capaEn(p.x, p.y);
+  if (i < 0) return;
+  capaSel = i;
+  const c = capas[i];
+  arrastre = { offX: p.x - c.cx * outW, offY: p.y - c.cy * outH, moved: false };
+  canvas.setPointerCapture(e.pointerId);
+  pintarCapas();
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  if (!arrastre) return;
+  const p = puntoEnCuadro(e);
+  const c = capaActual();
+  if (!c) return;
+  c.cx = Math.min(1.2, Math.max(-0.2, (p.x - arrastre.offX) / outW));
+  c.cy = Math.min(1.2, Math.max(-0.2, (p.y - arrastre.offY) / outH));
+  arrastre.moved = true;
+  refrescarVista();
+});
+
+canvas.addEventListener('pointerup', () => {
+  if (arrastre && arrastre.moved) ignorarClick = true;
+  arrastre = null;
+});
+
+// ---------- un fondo, video y grabación ----------
 async function reproducir(grabar) {
   if (!origen.src || !outW) return;
   if (playing) return;
@@ -290,6 +462,23 @@ async function reproducir(grabar) {
   origen.onended = () => detener(true);
   await origen.play();
   alCuadro();
+}
+
+// ---------- bucle en tiempo real ----------
+function alCuadro() {
+  if (!playing) return;
+  if (!busy) {
+    busy = true;
+    procesarFrame()
+      .catch((err) => { console.error(err); setEstado('Error: ' + err.message); playing = false; })
+      .finally(() => { busy = false; });
+  }
+  if (origen.duration) {
+    $('prog').hidden = false;
+    $('prog').value = origen.currentTime / origen.duration;
+  }
+  if (origen.requestVideoFrameCallback) origen.requestVideoFrameCallback(alCuadro);
+  else requestAnimationFrame(alCuadro);
 }
 
 function detener(terminoSolo) {
@@ -341,14 +530,94 @@ for (const [id, vId] of [['brillo', 'vBrillo'], ['contraste', 'vContraste'], ['n
   $(id).oninput = (e) => { $(vId).textContent = e.target.value; refrescarVista(); };
 }
 
+// capas: agregar
+$('addPersona').onclick = () => {
+  if (!vw) { setEstado('Primero elegí un video.'); return; }
+  if (capas.some((c) => c.tipo === 'persona')) { setEstado('La persona ya está en el cuadro.'); return; }
+  asegurarPersona();
+  refrescarVista();
+};
+$('addSticker').onclick = () => {
+  const c = nuevaCapa('imagen', { escala: 0.6, nombre: 'Sticker mano + celular' });
+  if (c) cargarImagenCapa(c, STICKER_MANO);
+};
+$('addImagen').onclick = () => {
+  if (capas.length >= MAX_CAPAS) { setEstado(`Llegaste al máximo de ${MAX_CAPAS} capas.`); return; }
+  $('imagenArchivo').click();
+};
+$('imagenArchivo').onchange = (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const c = nuevaCapa('imagen', { nombre: f.name.slice(0, 16) });
+  if (c) cargarImagenCapa(c, URL.createObjectURL(f));
+  e.target.value = '';
+};
+$('addTexto').onclick = () => {
+  const c = nuevaCapa('texto');
+  if (c) $('textoCapa').select();
+};
+
+// capas: editar la seleccionada
+$('textoCapa').oninput = (e) => {
+  const c = capaActual();
+  if (!c) return;
+  c.texto = e.target.value;
+  pintarCapas();
+  refrescarVista();
+};
+$('fuenteCapa').onchange = (e) => {
+  const c = capaActual();
+  if (!c) return;
+  c.fuente = e.target.value;
+  document.fonts.load(`bold 40px "${c.fuente}"`).then(refrescarVista, refrescarVista);
+  refrescarVista();
+};
+$('colorCapa').oninput = (e) => {
+  const c = capaActual();
+  if (!c) return;
+  c.color = e.target.value;
+  refrescarVista();
+};
+$('escalaCapa').oninput = (e) => {
+  const c = capaActual();
+  if (!c) return;
+  c.escala = +e.target.value / 100;
+  refrescarVista();
+};
+$('opacidadCapa').oninput = (e) => {
+  const c = capaActual();
+  if (!c) return;
+  c.opacidad = +e.target.value / 100;
+  refrescarVista();
+};
+$('subirCapa').onclick = () => intercambiar(capaSel, capaSel + 1);
+$('bajarCapa').onclick = () => intercambiar(capaSel, capaSel - 1);
+$('borrarCapa').onclick = () => {
+  if (capaSel < 0) return;
+  capas.splice(capaSel, 1);
+  capaSel = Math.min(capaSel, capas.length - 1);
+  pintarCapas();
+  refrescarVista();
+};
+
 $('vistaPrevia').onclick = () => reproducir(false);
 $('grabar').onclick = () => reproducir(true);
-canvas.onclick = () => { if (playing) detener(false); };
+canvas.onclick = () => {
+  if (ignorarClick) { ignorarClick = false; return; }
+  if (playing) detener(false);
+};
 
 // ---------- arranque ----------
 marcoEl.hidden = !zonaSeguraEl.checked;
+FUENTES.forEach((f) => {
+  const o = document.createElement('option');
+  o.value = f;
+  o.textContent = f;
+  $('fuenteCapa').appendChild(o);
+});
 aplicarFormato();
 pintarFondos();
+pintarCapas();
 cargarFondo(FONDOS[0].src).catch((e) => setEstado(e.message));
 
 if ('serviceWorker' in navigator) {

@@ -8,6 +8,9 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Anton&family=Bebas+Neue&family=Oswald:wght@700&family=Pacifico&family=Permanent+Marker&family=Special+Elite&display=swap" rel="stylesheet">
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -46,6 +49,12 @@
     #marco[data-formato="horizontal"] .abajo { bottom: 0; height: 8%; }
     #marco[data-formato="horizontal"] .area { top: 6%; bottom: 8%; left: 4%; right: 4%; }
     .check { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 14px; }
+    .capas { display: grid; gap: 6px; margin-bottom: 10px; }
+    .capa { background: #0b1220; border: 1px solid #1d2a40; text-align: left; font-size: 14px; padding: 9px 10px; }
+    .capa.sel { border-color: #ff7a00; }
+    #editorCapa textarea, #editorCapa input[type=text] { width: 100%; padding: 8px; border-radius: 8px; background: #0b1220; color: #e8edf5; border: 1px solid #1d2a40; font-size: 15px; }
+    #editorCapa input[type=color] { width: 56px; height: 36px; border: 0; background: none; }
+    #editorCapa[hidden], #bloqueTexto[hidden], #bloqueFuente[hidden] { display: none; }
   </style>
 </head>
 <body>
@@ -97,7 +106,39 @@
       <label>Nitidez <span class="val" id="vNitidez">0</span></label>
       <input id="nitidez" type="range" min="0" max="100" value="0">
 
-      <h2 style="margin-top:16px">5 · Exportar</h2>
+      <h2 style="margin-top:16px">5 · Capas <span class="val" id="nCapas">0/10</span></h2>
+      <div class="row">
+        <button id="addPersona">+ Persona</button>
+        <button id="addSticker">+ Sticker</button>
+        <button id="addImagen">+ Imagen</button>
+        <button id="addTexto">+ Texto</button>
+      </div>
+      <input id="imagenArchivo" type="file" accept="image/*" hidden>
+      <div class="capas" id="listaCapas" style="margin-top:10px"></div>
+      <div id="editorCapa" hidden>
+        <div id="bloqueTexto">
+          <label>Texto</label>
+          <input id="textoCapa" type="text">
+        </div>
+        <div id="bloqueFuente">
+          <label>Tipografía</label>
+          <select id="fuenteCapa"></select>
+        </div>
+        <label>Tamaño <span class="val" id="vEscala"></span></label>
+        <input id="escalaCapa" type="range" min="2" max="100" value="40">
+        <label>Opacidad</label>
+        <input id="opacidadCapa" type="range" min="0" max="100" value="100">
+        <label>Color</label>
+        <input id="colorCapa" type="color" value="#ffffff">
+        <div class="row" style="margin-top:10px">
+          <button id="subirCapa">Subir</button>
+          <button id="bajarCapa">Bajar</button>
+          <button id="borrarCapa">Borrar</button>
+        </div>
+        <p class="muted">Tocá una capa en la vista previa y arrastrala para moverla. Se dibuja en el orden de la lista: la de abajo queda arriba en pantalla.</p>
+      </div>
+
+      <h2 style="margin-top:16px">6 · Exportar</h2>
       <div class="row">
         <button id="vistaPrevia" disabled>Ver</button>
         <button id="grabar" class="primary" disabled>Grabar y descargar</button>
