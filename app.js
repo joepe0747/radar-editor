@@ -662,7 +662,7 @@ function aplicarVista(vista) {
   VISTAS.forEach((x) => document.body.classList.remove('vista-' + x));
   document.body.classList.add('vista-' + v);
   $('vistaSel').value = v;
-  $('cambiarVista').textContent = `Vista: ${NOMBRES_VISTA[v]} ↻`;
+  $('cambiarVista').textContent = `▶ ${NOMBRES_VISTA[v].toUpperCase()}`;
   mostrarPanel(panelActivo);
   try { localStorage.setItem('radar-editor-vista', v); } catch (e) { /* sin almacenamiento */ }
 }

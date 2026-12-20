@@ -1,5 +1,5 @@
 // Cache de la app para que abra sin conexión después de la primera visita.
-const CACHE = 'radar-editor-v7';
+const CACHE = 'radar-editor-v8';
 const ARCHIVOS = [
   './', './index.html', './app.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png',
