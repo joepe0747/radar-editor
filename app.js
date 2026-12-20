@@ -37,7 +37,7 @@ const FUENTES = ['Anton', 'Bebas Neue', 'Oswald', 'Pacifico', 'Permanent Marker'
 
 const STICKER_MANO = 'img/stickers/mano-celular-sticker.png';
 const MAX_CAPAS = 10;
-const PROC_LADO_MAX = 768;    // resolución del recorte (lado mayor). Más alto = mejor borde, más lento.
+const PROC_LADO_MAX = 480;    // resolución del recorte (lado mayor). Más alto = mejor borde, más lento.
 
 const canvas = $('preview');
 const octx = canvas.getContext('2d', { willReadFrequently: true });
@@ -611,6 +611,10 @@ function alCuadro() {
     procesarFrame()
       .catch((err) => { console.error(err); setEstado('Error: ' + err.message); playing = false; })
       .finally(() => { busy = false; });
+  } else if (tieneFg) {
+    // El recorte va más lento que el video: mientras tanto dibujamos el fondo y el video
+    // en tiempo real, así la imagen no se congela y el sonido queda sincronizado.
+    componer();
   }
   actualizarBarra();
   if (origen.requestVideoFrameCallback) origen.requestVideoFrameCallback(alCuadro);
