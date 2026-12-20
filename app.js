@@ -1263,10 +1263,15 @@ function dibujarImagenBloque(im, sticker, hueco) {
     const h = w * sticker.naturalHeight / sticker.naturalWidth;
     const x = cx - w / 2, y = cy - h / 2;
     const sx = x + hueco.x * w, sy = y + hueco.y * h, sw = hueco.w * w, sh = hueco.h * h;
-    // la imagen entra completa dentro de la pantalla del celular
-    const k = Math.min(sw / img.naturalWidth, sh / img.naturalHeight);
+    // la imagen va detrás del sticker y llena la pantalla; lo que sobra se recorta en el borde del hueco
+    const k = Math.max(sw / img.naturalWidth, sh / img.naturalHeight);
     const iw = img.naturalWidth * k, ih = img.naturalHeight * k;
+    octx.save();
+    octx.beginPath();
+    octx.rect(sx, sy, sw, sh);
+    octx.clip();
     octx.drawImage(img, sx + (sw - iw) / 2, sy + (sh - ih) / 2, iw, ih);
+    octx.restore();
     octx.drawImage(sticker, x, y, w, h);
   } else {
     const w = outW * 0.6;
